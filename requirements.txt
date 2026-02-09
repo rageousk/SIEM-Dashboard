@@ -1,0 +1,6 @@
+Flask
+elasticsearch
+numpy
+scikit-learn
+pandas
+joblib
