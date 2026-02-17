@@ -71,10 +71,39 @@ const ATTACK_TYPES = {
   }
 };
 
-// Sample data for generating realistic logs
-const USERS = ['john_smith', 'sarah_jones', 'mike_wilson', 'emily_davis', 'alex_brown'];
-const ROLES = ['IT_Admin', 'Manager', 'Teller', 'Analyst'];
-const PRIVILEGES = ['Critical', 'High', 'Medium', 'Low'];
+// ACTUAL BANK EMPLOYEES from anomaly_scores.csv (with role/privilege mappings)
+const BANK_EMPLOYEES = [
+  { user: 'blakeerik', role: 'Teller', privilege: 'Low' },
+  { user: 'teresa28', role: 'Manager', privilege: 'High' },
+  { user: 'spenceamanda', role: 'IT_Admin', privilege: 'Critical' },
+  { user: 'pwilkerson', role: 'Analyst', privilege: 'Medium' },
+  { user: 'curtis61', role: 'Teller', privilege: 'Low' },
+  { user: 'michellejames', role: 'Teller', privilege: 'Low' },
+  { user: 'ericfarmer', role: 'Manager', privilege: 'High' },
+  { user: 'blairamanda', role: 'Teller', privilege: 'Low' },
+  { user: 'barbara10', role: 'Teller', privilege: 'Low' },
+  { user: 'clarksherri', role: 'Analyst', privilege: 'Medium' },
+  { user: 'frazierdanny', role: 'Manager', privilege: 'High' },
+  { user: 'julie69', role: 'Analyst', privilege: 'Medium' },
+  { user: 'garzaanthony', role: 'Teller', privilege: 'Low' },
+  { user: 'daniel62', role: 'Manager', privilege: 'High' },
+  { user: 'jennifermiles', role: 'Teller', privilege: 'Low' },
+  { user: 'ddavis', role: 'Analyst', privilege: 'Medium' },
+  { user: 'jenniferross', role: 'Executive', privilege: 'VIP' },
+  { user: 'jason41', role: 'Teller', privilege: 'Low' },
+  { user: 'megan03', role: 'Analyst', privilege: 'Medium' },
+  { user: 'ycarlson', role: 'IT_Admin', privilege: 'Critical' },
+  { user: 'johnsonjoshua', role: 'Teller', privilege: 'Low' },
+  { user: 'josephbrennan', role: 'Manager', privilege: 'High' },
+  { user: 'georgetracy', role: 'Analyst', privilege: 'Medium' },
+  { user: 'stevennelson', role: 'Teller', privilege: 'Low' }
+];
+
+// For external/compromised scenarios
+const EXTERNAL_USERS = [
+  { user: 'unknown', role: 'External', privilege: 'None' },
+  { user: 'SYSTEM', role: 'External', privilege: 'None' }
+];
 
 const MALICIOUS_IPS = [
   { ip: '185.220.101.45', city: 'Moscow', country: 'Russia' },
@@ -105,9 +134,13 @@ function randomInt(min, max) {
  */
 function generateFakeLog(attackType) {
   const now = new Date();
-  const user = randomChoice(USERS);
-  const role = randomChoice(ROLES);
-  const privilege = randomChoice(PRIVILEGES);
+  
+  // Pick a real bank employee (or external for some attacks)
+  const useExternal = attackType === 'beaconing' && Math.random() < 0.3;
+  const employee = useExternal 
+    ? randomChoice(EXTERNAL_USERS) 
+    : randomChoice(BANK_EMPLOYEES);
+  
   const sourceIp = randomChoice(INTERNAL_IPS);
   const destInfo = randomChoice(MALICIOUS_IPS);
   
@@ -116,9 +149,9 @@ function generateFakeLog(attackType) {
     timestamp: now.toISOString(),
     source_ip: sourceIp,
     dest_ip: destInfo.ip,
-    user: user,
-    role: role,
-    privilege: privilege,
+    user: employee.user,
+    role: employee.role,
+    privilege: employee.privilege,
     
     // Default features (will be overridden based on attack type)
     failed_login_count_1min: 0,
