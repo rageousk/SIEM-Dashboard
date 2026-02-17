@@ -1,6 +1,11 @@
-# AI SIEM Model Dependencies
+# SIEM AI Model Dependencies
 # Install with: pip install -r requirements.txt
 
+# Core ML
 pandas>=2.0.0
 numpy>=1.24.0
 scikit-learn>=1.3.0
+
+# Scoring Service (for real-time simulation)
+flask>=3.0.0
+flask-cors>=4.0.0
