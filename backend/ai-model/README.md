@@ -1,151 +1,111 @@
-# SIEM Anomaly Detection
+# AI SIEM Model - Backend Integration
 
-Machine learning model for detecting security anomalies in network logs. Built for a banking environment simulation.
+Machine learning model for detecting security anomalies in bank network logs.
 
-## Overview
+---
 
-Uses Isolation Forest to detect these threat types:
-- **Brute Force** - Multiple failed login attempts
-- **Port Scan** - Network reconnaissance activity
-- **Beaconing** - Command & Control communication patterns
-- **Impossible Travel** - Geographically impossible login locations
-- **Data Exfiltration** - Unusual large data transfers
-- **After Hours** - Suspicious off-hours activity
-
-## Folder Structure
+## What's Here
 
 ```
 backend/ai-model/
-├── data/                        ← BACKEND: Import these to MongoDB
-│   ├── anomaly_scores.csv       # 6,050 scored incidents
-│   └── ip_reputation_db.json    # 5,606 IP threat records
-├── model/                       ← BACKEND: For real-time scoring (optional)
-│   ├── isolation_forest_model.pkl
-│   └── feature_scaler.pkl
-├── scripts/                     ← ML pipeline (reference only)
-│   ├── generate_siem_data.py
-│   ├── preprocess_siem_data.py
-│   ├── train_isolation_forest.py
-│   ├── test_model.py
-│   └── quick_test.py
-├── README.md
-├── requirements.txt
-└── model_evaluation_report.txt
+├── data/
+│   ├── anomaly_scores.csv       ← 6,050 pre-scored incidents → MongoDB
+│   └── ip_reputation_db.json    ← 5,606 IPs with threat intel → MongoDB
+├── model/
+│   ├── isolation_forest_model.pkl  ← Trained AI model (read-only)
+│   └── feature_scaler.pkl          ← Feature scaling (read-only)
+├── scoring_service.py           ← Python Flask API for real-time scoring
+├── fakeLogGenerator.js          ← Generates fake attack logs
+├── simulateAttackRoute.js       ← Express route for "Simulate Attack"
+├── BACKEND_INSTRUCTIONS.md      ← Detailed setup guide
+└── requirements.txt             ← Python dependencies
 ```
 
 ---
 
-## Backend Team Start Here
+## Quick Start
 
-### Files You Need
-
-| File | Location | Import To |
-|------|----------|-----------|
-| `anomaly_scores.csv` | `data/` | MongoDB `incidents` collection |
-| `ip_reputation_db.json` | `data/` | MongoDB `threat_intel` collection |
-| `isolation_forest_model.pkl` | `model/` | Backend service (optional) |
-| `feature_scaler.pkl` | `model/` | Backend service (optional) |
-
-### MongoDB Import
+### Phase 1: Static Dashboard (Show Historical Incidents)
 
 ```bash
-# Import incidents (from data/ folder)
+# 1. Import incidents to MongoDB
 mongoimport --db siem_Dashboard --collection incidents --type csv --headerline --file data/anomaly_scores.csv
 
-# Import threat intel (from data/ folder)
-mongoimport --db siem_Dashboard --collection threat_intel --file data/ip_reputation_db.json --jsonArray
+# 2. Run post-import script (see BACKEND_INSTRUCTIONS.md)
+
+# 3. Build API endpoints to serve data to frontend
 ```
 
-### After Import - Add Computed Fields
+### Phase 2: Live Simulation ("Simulate Attack" Button)
 
-When importing `incidents`, your backend should add:
-- MITRE ATT&CK fields (lookup from `label` field)
-- `severity` (compute using `anomaly_score` + `threat_flags`)
-- Workflow fields: `status: "new"`, `assigned_to: null`, `notes: []`, etc.
+```bash
+# 1. Install Python deps
+pip install flask flask-cors joblib numpy
+
+# 2. Start scoring service (keep running in separate terminal)
+python scoring_service.py
+
+# 3. Add Express routes to your backend
+#    - Copy fakeLogGenerator.js to your project
+#    - Copy simulateAttackRoute.js to your project
+#    - Add: app.use('/api', require('./simulateAttackRoute'))
+
+# 4. Test it!
+# Health check: GET http://localhost:5001/health
+# Simulate: POST http://localhost:3000/api/simulate-attack {"type": "brute_force"}
+```
 
 ---
 
-## ML Pipeline (Reference)
+## What the AI Model Detects
 
-### Setup
-```bash
-cd scripts/
-pip install -r ../requirements.txt
-```
+| Attack Type | Detection Rule | MITRE Technique |
+|-------------|----------------|-----------------|
+| Brute Force | 20+ failed logins/min | T1110 |
+| Port Scan | 50+ connections/min | T1046 |
+| Data Exfiltration | 100MB+ outbound | T1041 |
+| Impossible Travel | Speed > 500 mph | T1078 |
+| Beaconing | Regular intervals to same IP | T1071 |
+| After Hours | 11PM - 5AM activity | T1078.001 |
 
-### Regenerate Data (Optional)
-```bash
-python generate_siem_data.py
-python preprocess_siem_data.py
-python train_isolation_forest.py
-python test_model.py
-```
+---
 
-### Quick Test
-```bash
-python quick_test.py
-```
+## Score Fields (Already in CSV)
 
-## Model Info
+| Field | Range | Meaning |
+|-------|-------|---------|
+| `anomaly_prediction` | -1 or 1 | -1 = Anomaly, 1 = Normal |
+| `anomaly_score` | 0-100 | Lower = more suspicious (raw model output) |
+| `risk_score` | 0-100 | **Higher = more risky** (use this for display) |
+| `priority_score` | 0-100 | Higher = investigate first |
+| `severity` | string | critical / high / medium / low / informational |
 
-- **Algorithm**: Isolation Forest (scikit-learn)
-- **Contamination**: 15%
-- **Features**: 6 numerical features
-  - `failed_login_count_1min`
-  - `bytes_out_sum_10min`
-  - `connection_count_1min`
-  - `travel_speed_mph`
-  - `hour_of_day`
-  - `is_weekend`
+**To show only anomalies:** Filter where `anomaly_prediction = -1` (847 records)
 
-### Scoring Interpretation
-- `anomaly_prediction`: -1 = Anomaly, 1 = Normal
-- `anomaly_score`: 0-100 scale (LOWER = MORE SUSPICIOUS)
-- `anomaly_score_raw`: Raw Isolation Forest decision function output
+---
 
 ## Data Stats
 
-**anomaly_scores.csv**:
-- Total Records: 6,050
-- Anomalies Detected: 847 (14%)
-- Attack Distribution:
-  - Brute Force: 320
-  - Port Scan: 120
-  - Impossible Travel: 119
-  - Data Exfiltration: 110
-  - After Hours: 87
-  - Beaconing: 80
+| Dataset | Records | Notes |
+|---------|---------|-------|
+| anomaly_scores.csv | 6,050 | 847 anomalies (14%) |
+| ip_reputation_db.json | 5,606 | All IPs in CSV have threat intel |
 
-**ip_reputation_db.json**:
-- Total IPs: 5,606
-- Includes: location, ISP, risk_score, threat_type, MITRE ATT&CK mapping
+**Anomaly Severity Distribution:**
+- Critical: 88
+- High: 403
+- Medium: 356
 
-## Data Details
+---
 
-### incidents Collection
-Use `anomaly_prediction === -1` to filter anomalies. Display `anomaly_score` (0-100, lower = more suspicious).
+## Need More Details?
 
-### threat_intel Collection
-Use IP address as `_id` for fast lookups.
+Read **BACKEND_INSTRUCTIONS.md** for:
+- Complete MongoDB schema
+- Post-import scripts
+- API endpoint examples
+- Simulate Attack integration code
 
-## MITRE ATT&CK Mapping
+---
 
-| Attack Type | Technique ID | Tactic |
-|-------------|--------------|--------|
-| Brute Force | T1110 | Credential Access |
-| Port Scan | T1046 | Discovery |
-| Beaconing | T1071 | Command and Control |
-| Impossible Travel | T1078 | Initial Access |
-| Data Exfiltration | T1041 | Exfiltration |
-| After Hours | T1078.001 | Persistence |
-
-## Requirements
-
-- Python 3.8+
-- scikit-learn
-- pandas
-- numpy
-
-## License
-
-Senior Project - Rowan University - 2026
+*Senior Project - Rowan University - 2026*

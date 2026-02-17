@@ -9,100 +9,75 @@ Hey team! Here's everything you need to get the AI model working with the dashbo
 ```
 backend/ai-model/
 ├── data/
-│   ├── anomaly_scores.csv      ← Import this to MongoDB (incidents)
-│   └── ip_reputation_db.json   ← Import this to MongoDB (threat_intel)
+│   ├── anomaly_scores.csv       ← Import to MongoDB (6,050 incidents)
+│   └── ip_reputation_db.json    ← Import to MongoDB (5,606 IPs)
 ├── model/
-│   ├── isolation_forest_model.pkl   ← Need this for scoring NEW logs
-│   └── feature_scaler.pkl           ← Need this for scoring NEW logs
-├── scripts/                         ← Just reference code, don't need to run
-└── README.md
+│   ├── isolation_forest_model.pkl  ← AI model for scoring (read-only)
+│   └── feature_scaler.pkl          ← Feature scaling (read-only)
+├── scoring_service.py           ← Flask API - START THIS for simulate attack
+├── fakeLogGenerator.js          ← Generates fake attack logs
+├── simulateAttackRoute.js       ← Express route - COPY to your backend
+├── BACKEND_INSTRUCTIONS.md      ← This file
+└── requirements.txt             ← pip install -r requirements.txt
 ```
 
 ---
 
-## Quick Start (Static Dashboard)
+## Quick Start
 
-If you just want to display the pre-scored incidents:
+### Phase 1: Static Dashboard (Historical Data)
 
-**Step 1: Import the data**
 ```bash
-# incidents collection
+# 1. Import incidents collection
 mongoimport --db siem_Dashboard --collection incidents --type csv --headerline --file data/anomaly_scores.csv
 
-# threat_intel collection (need to transform first - see below)
-```
+# 2. Run post-import script (see below - converts types, adds MITRE fields)
 
-**Step 2: Run the post-import script** (converts types, adds computed fields)
+# 3. Import threat_intel (see import script below)
+```
 
 That's it! You'll have 6,050 incidents and 5,606 IPs ready to display.
 
+**To show only anomalies:** Filter where `anomaly_prediction = -1` (847 records)
+
+### Phase 2: Simulate Attack Feature (Live Demo)
+
+```bash
+# 1. Install Python deps
+pip install -r requirements.txt
+
+# 2. Start scoring service (keep running in separate terminal)
+python scoring_service.py
+# → Runs on http://localhost:5001
+
+# 3. In your Express backend:
+#    - Copy fakeLogGenerator.js to your project
+#    - Copy simulateAttackRoute.js to your project  
+#    - Add: app.use('/api', require('./simulateAttackRoute'))
+
+# 4. Test: POST /api/simulate-attack {"type": "brute_force"}
+#    → Returns 3-5 new scored incidents!
+```
+
 ---
 
-## Why We Need the Pickle Files
+## How Simulate Attack Works
 
-Here's the thing - the CSV already has all the logs scored. The AI model analyzed those 6,050 logs and assigned anomaly scores. So for a basic demo, you don't technically need the model files.
-
-**BUT** - if you want a **live SIEM** that can:
-- Accept new logs from actual systems
-- Score them in real-time
-- Show fresh incidents on the dashboard
-
-Then you absolutely need both pickle files. Here's how it works:
+When the user clicks "Simulate Attack":
 
 ```
-New Log → Extract Features → Scale with feature_scaler.pkl → Score with isolation_forest_model.pkl → Save to MongoDB
+1. fakeLogGenerator.js creates 3-5 fake logs (random bank employees, IPs, timestamps)
+                    ↓
+2. simulateAttackRoute.js sends them to scoring_service.py
+                    ↓
+3. scoring_service.py scores using pickle files (NO RETRAINING - read-only)
+                    ↓
+4. Returns: anomaly_prediction, risk_score, priority_score, severity
+                    ↓
+5. Save to MongoDB and show on dashboard
 ```
 
-### Real-Time Scoring Endpoint
-
-If you want to build this, here's a simple Python service:
-
-```python
-# scoring_service.py
-from flask import Flask, request, jsonify
-import joblib
-import numpy as np
-
-app = Flask(__name__)
-
-# Load model and scaler once at startup
-model = joblib.load('model/isolation_forest_model.pkl')
-scaler = joblib.load('model/feature_scaler.pkl')
-
-@app.route('/score', methods=['POST'])
-def score_log():
-    data = request.json
-    
-    # Extract the 6 features the model expects
-    features = np.array([[
-        data['failed_login_count_1min'],
-        data['bytes_out_sum_10min'],
-        data['connection_count_1min'],
-        data['travel_speed_mph'],
-        data['hour_of_day'],
-        1 if data['is_weekend'] else 0
-    ]])
-    
-    # Scale and predict
-    scaled = scaler.transform(features)
-    prediction = model.predict(scaled)[0]  # -1 = anomaly, 1 = normal
-    score_raw = model.decision_function(scaled)[0]
-    
-    # Convert to 0-100 scale (lower = more suspicious)
-    score = int((score_raw + 0.5) * 100)
-    score = max(0, min(100, score))
-    
-    return jsonify({
-        'anomaly_prediction': int(prediction),
-        'anomaly_score': score,
-        'anomaly_score_raw': float(score_raw)
-    })
-
-if __name__ == '__main__':
-    app.run(port=5001)
-```
-
-Your Node.js backend can call this service whenever a new log comes in.
+**Important:** The pickle files are NEVER modified. They just score new logs.
 
 ---
 
@@ -112,17 +87,21 @@ Your Node.js backend can call this service whenever a new log comes in.
 
 ### Collection: incidents
 
-What's already in the CSV (24 columns):
-- Identity: timestamp, source_ip, dest_ip, user, role, privilege
-- Features: failed_login_count_1min, bytes_out_sum_10min, connection_count_1min, travel_speed_mph, hour_of_day, is_weekend
-- AI Scores: anomaly_prediction (-1=bad, 1=good), anomaly_score (0-100, lower=worse), anomaly_score_raw
-- Threat Flags: flag_brute_force, flag_impossible_travel, flag_data_exfiltration, flag_port_scan, flag_after_hours, threat_flags (count)
-- Label: "Brute Force", "Port Scan", "Beaconing", "Impossible Travel", "Data Exfiltration", "After Hours", "Normal"
+What's already in the CSV (27 columns):
+- **Identity:** timestamp, source_ip, dest_ip, user, role, privilege
+- **Features:** failed_login_count_1min, bytes_out_sum_10min, connection_count_1min, travel_speed_mph, hour_of_day, is_weekend
+- **AI Scores (all pre-calculated!):**
+  - `anomaly_prediction`: -1 = Anomaly, 1 = Normal
+  - `anomaly_score`: 0-100 (lower = more suspicious, raw model output)
+  - `risk_score`: 0-100 (higher = more risky, USE THIS FOR DISPLAY)
+  - `priority_score`: 0-100 (higher = investigate first)
+  - `severity`: critical / high / medium / low / informational
+- **Threat Flags:** flag_brute_force, flag_impossible_travel, flag_data_exfiltration, flag_port_scan, flag_after_hours, threat_flags (count)
+- **Label:** "Brute Force", "Port Scan", "Beaconing", "Impossible Travel", "Data Exfiltration", "After Hours", "Normal"
 
 What you need to ADD after import:
-- MITRE fields (compute from label)
-- severity (compute from anomaly_score + threat_flags)
-- Workflow fields (status, assigned_to, resolution, notes, etc.)
+- MITRE ATT&CK fields (lookup from label - see script below)
+- Workflow fields (status, assigned_to, notes, etc.)
 
 ### Collection: threat_intel
 
@@ -175,21 +154,8 @@ Object.entries(mitreMap).forEach(([label, mitre]) => {
   });
 });
 
-// 4. Calculate severity
-db.incidents.updateMany({}, [
-  { $set: {
-    severity: {
-      $switch: {
-        branches: [
-          { case: { $or: [{ $lt: ["$anomaly_score", 25] }, { $gte: ["$threat_flags", 3] }, { $eq: ["$label", "Beaconing"] }] }, then: "critical" },
-          { case: { $or: [{ $lt: ["$anomaly_score", 50] }, { $gte: ["$threat_flags", 2] }] }, then: "high" },
-          { case: { $or: [{ $lt: ["$anomaly_score", 70] }, { $gte: ["$threat_flags", 1] }] }, then: "medium" }
-        ],
-        default: "low"
-      }
-    }
-  }}
-]);
+// 4. NO NEED TO CALCULATE SEVERITY - Already in CSV!
+// (risk_score, priority_score, severity are all pre-computed)
 
 // 5. Initialize workflow fields
 db.incidents.updateMany({}, {
@@ -207,6 +173,7 @@ db.incidents.updateMany({}, {
 db.incidents.createIndex({ timestamp: -1 });
 db.incidents.createIndex({ source_ip: 1 });
 db.incidents.createIndex({ severity: 1 });
+db.incidents.createIndex({ priority_score: -1 });  // For sorting by urgency
 db.incidents.createIndex({ status: 1 });
 db.incidents.createIndex({ label: 1 });
 ```
@@ -229,14 +196,16 @@ db.incidents.createIndex({ label: 1 });
 
 ## Helper Functions
 
-### Severity Calculation
+### Score Fields Reference
+
 ```javascript
-function calculateSeverity(anomaly_score, threat_flags, label) {
-  if (anomaly_score < 25 || threat_flags >= 3 || label === "Beaconing") return "critical";
-  if (anomaly_score < 50 || threat_flags >= 2) return "high";
-  if (anomaly_score < 70 || threat_flags >= 1) return "medium";
-  return "low";
-}
+// WHAT'S IN THE CSV:
+// anomaly_score    → 0-100 (lower = more suspicious) - raw model output
+// risk_score       → 0-100 (higher = more risky) - USE THIS for display!
+// priority_score   → 0-100 (higher = investigate first)
+// severity         → 'critical' | 'high' | 'medium' | 'low' | 'informational'
+
+// For simulated attacks, scoring_service.py calculates all of these automatically
 ```
 
 ### MITRE Mapping
@@ -257,12 +226,14 @@ const MITRE_MAPPING = {
 ## Data Stats
 
 **anomaly_scores.csv:**
-- 6,050 total records
-- 847 anomalies (14%)
-- Brute Force: 320, Port Scan: 120, Impossible Travel: 119, Data Exfil: 110, After Hours: 87, Beaconing: 80
+- 6,050 total records (27 columns)
+- 847 anomalies (14%) - filter by `anomaly_prediction = -1`
+- Anomaly Severity: Critical: 88, High: 403, Medium: 356
+- Attack Types: Brute Force: 320, Port Scan: 120, Impossible Travel: 119, Data Exfil: 110, After Hours: 87, Beaconing: 80
 
 **ip_reputation_db.json:**
 - 5,606 IPs with geo/threat data
+- All IPs in CSV have matching threat intel
 
 ---
 
@@ -396,11 +367,21 @@ For the demo, I'd say go with **Gemini Pro** - it's easier to set up and the res
 
 ## Quick Checklist
 
+### Phase 1: Static Dashboard
 - [ ] Clone repo: `git clone https://github.com/nebuliumhd/Cyberpunks.git`
 - [ ] `cd backend/ai-model`
-- [ ] Import incidents CSV to MongoDB
-- [ ] Run post-import script
-- [ ] Import threat_intel JSON
-- [ ] Build API endpoints
-- [ ] (Optional) Set up real-time scoring service
-- [ ] (Optional) Add NLP chat with Gemini/Ollama
+- [ ] Import incidents CSV: `mongoimport --db siem_Dashboard --collection incidents --type csv --headerline --file data/anomaly_scores.csv`
+- [ ] Run post-import script (convert types, add MITRE, add workflow fields)
+- [ ] Import threat_intel JSON (see script above)
+- [ ] Build API endpoints (GET /incidents, GET /threat/:ip, etc.)
+
+### Phase 2: Simulate Attack
+- [ ] `pip install -r requirements.txt`
+- [ ] Start scoring service: `python scoring_service.py`
+- [ ] Copy `fakeLogGenerator.js` and `simulateAttackRoute.js` to your Express backend
+- [ ] Add route: `app.use('/api', require('./simulateAttackRoute'))`
+- [ ] Test: `POST /api/simulate-attack {"type": "brute_force"}`
+
+### Phase 3: NLP Chat (Optional)
+- [ ] Get Gemini API key OR install Ollama
+- [ ] Add chat endpoint to backend
