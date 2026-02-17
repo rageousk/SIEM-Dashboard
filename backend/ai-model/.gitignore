@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Intermediate/regeneratable files
+smart_network_logs.csv
+processed_siem_data.csv
+
+# OS
+.DS_Store
+Thumbs.db

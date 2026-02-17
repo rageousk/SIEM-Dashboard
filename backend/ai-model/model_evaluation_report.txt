@@ -1,0 +1,72 @@
+
+================================================================================
+AI SIEM - ISOLATION FOREST MODEL EVALUATION REPORT
+================================================================================
+Generated: 2026-02-09 21:05:08
+
+MODEL CONFIGURATION
+-------------------
+Algorithm:      Isolation Forest
+Estimators:     100
+Contamination:  0.14
+Features:       failed_login_count_1min, bytes_out_sum_10min, connection_count_1min, travel_speed_mph, hour_of_day, is_weekend
+
+DETECTION THRESHOLDS (Requirements A.2-A.7)
+-------------------------------------------
+A.2 Brute Force:        ≥20 failed logins in 60 seconds
+A.3 Impossible Travel:  >500 mph travel speed
+A.4 Data Exfiltration:  >100 MB in 10 minutes
+A.5 Port Scan:          >5 connections in 60 seconds
+A.7 After Hours:        Activity between 0:00 - 6:00
+
+OVERALL PERFORMANCE
+-------------------
+Accuracy: 79.98%
+
+CONFUSION MATRIX
+----------------
+                 Predicted Normal  Predicted Attack
+Actual Normal              4,603              611
+Actual Attack                600              236
+
+True Positives (Attacks correctly identified):  236
+True Negatives (Normal correctly identified):   4,603
+False Positives (Normal flagged as attack):     611
+False Negatives (Attacks missed):               600
+
+CLASSIFICATION REPORT
+---------------------
+              precision    recall  f1-score   support
+
+      Normal       0.88      0.88      0.88      5214
+      Attack       0.28      0.28      0.28       836
+
+    accuracy                           0.80      6050
+   macro avg       0.58      0.58      0.58      6050
+weighted avg       0.80      0.80      0.80      6050
+
+
+DETECTION RATE BY ATTACK TYPE
+-----------------------------
+Impossible Travel           91/119  ( 76.47%)
+Port Scan                   31/120  ( 25.83%)
+Beaconing                   17/80   ( 21.25%)
+Brute Force                 66/320  ( 20.62%)
+After Hours                 16/87   ( 18.39%)
+Data Exfiltration           15/110  ( 13.64%)
+
+================================================================================
+MODEL READY FOR DEPLOYMENT
+================================================================================
+Files generated:
+  - isolation_forest_model.pkl: Trained Isolation Forest model
+  - feature_scaler.pkl: Feature scaler for inference
+  - anomaly_scores.csv: All logs with anomaly scores
+  - model_evaluation_report.txt: This evaluation report
+
+Next steps:
+  1. Load model with: model = pickle.load(open('isolation_forest_model.pkl', 'rb'))
+  2. Load scaler with: scaler = pickle.load(open('feature_scaler.pkl', 'rb'))
+  3. For new data: X_scaled = scaler.transform(new_features)
+  4. Predict: predictions = model.predict(X_scaled)
+================================================================================
