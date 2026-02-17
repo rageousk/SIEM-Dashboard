@@ -12,69 +12,78 @@ Uses Isolation Forest to detect these threat types:
 - **Data Exfiltration** - Unusual large data transfers
 - **After Hours** - Suspicious off-hours activity
 
-## Files
+## Folder Structure
 
 ```
-generate_siem_data.py        # Generate synthetic logs
-preprocess_siem_data.py      # Feature engineering
-train_isolation_forest.py    # Train the model
-test_model.py                # Interactive testing
-quick_test.py                # Quick verification
-requirements.txt             # Dependencies
-model_evaluation_report.txt  # Performance metrics
-
-isolation_forest_model.pkl   # Trained model
-feature_scaler.pkl           # Input scaler
-ip_reputation_db.json        # Threat intel (5,606 IPs)
-anomaly_scores.csv           # Scored incidents (6,050 records)
+backend/ai-model/
+├── data/                        ← BACKEND: Import these to MongoDB
+│   ├── anomaly_scores.csv       # 6,050 scored incidents
+│   └── ip_reputation_db.json    # 5,606 IP threat records
+├── model/                       ← BACKEND: For real-time scoring (optional)
+│   ├── isolation_forest_model.pkl
+│   └── feature_scaler.pkl
+├── scripts/                     ← ML pipeline (reference only)
+│   ├── generate_siem_data.py
+│   ├── preprocess_siem_data.py
+│   ├── train_isolation_forest.py
+│   ├── test_model.py
+│   └── quick_test.py
+├── README.md
+├── requirements.txt
+└── model_evaluation_report.txt
 ```
 
-## For Backend
+---
 
-| File | Import To | Purpose |
-|------|-----------|---------|
-| `anomaly_scores.csv` | MongoDB `incidents` collection | Pre-scored security incidents |
-| `ip_reputation_db.json` | MongoDB `threat_intel` collection | IP threat intelligence lookup |
-| `isolation_forest_model.pkl` | Backend service | Real-time scoring (if needed) |
-| `feature_scaler.pkl` | Backend service | Scale features before scoring |
+## Backend Team Start Here
 
-## Setup
+### Files You Need
 
-### Installation
+| File | Location | Import To |
+|------|----------|-----------|
+| `anomaly_scores.csv` | `data/` | MongoDB `incidents` collection |
+| `ip_reputation_db.json` | `data/` | MongoDB `threat_intel` collection |
+| `isolation_forest_model.pkl` | `model/` | Backend service (optional) |
+| `feature_scaler.pkl` | `model/` | Backend service (optional) |
+
+### MongoDB Import
+
 ```bash
-pip install -r requirements.txt
+# Import incidents (from data/ folder)
+mongoimport --db siem_Dashboard --collection incidents --type csv --headerline --file data/anomaly_scores.csv
+
+# Import threat intel (from data/ folder)
+mongoimport --db siem_Dashboard --collection threat_intel --file data/ip_reputation_db.json --jsonArray
 ```
 
-### Run Pipeline (Optional)
+### After Import - Add Computed Fields
+
+When importing `incidents`, your backend should add:
+- MITRE ATT&CK fields (lookup from `label` field)
+- `severity` (compute using `anomaly_score` + `threat_flags`)
+- Workflow fields: `status: "new"`, `assigned_to: null`, `notes: []`, etc.
+
+---
+
+## ML Pipeline (Reference)
+
+### Setup
 ```bash
-# Step 1: Generate synthetic logs
+cd scripts/
+pip install -r ../requirements.txt
+```
+
+### Regenerate Data (Optional)
+```bash
 python generate_siem_data.py
-
-# Step 2: Feature engineering & threat intel
 python preprocess_siem_data.py
-
-# Step 3: Train model
 python train_isolation_forest.py
-
-# Step 4: Score logs
 python test_model.py
 ```
 
-### Verify Model
+### Quick Test
 ```bash
 python quick_test.py
-```
-
-Expected output:
-```
-Scenario             Result     Score
-------------------------------------------------------------
-Normal Traffic       NORMAL     -0.4706
-Brute Force          ANOMALY    -0.6819
-Impossible Travel    ANOMALY    -0.4961
-Data Exfil 250MB     ANOMALY    -0.6257
-Port Scan            ANOMALY    -0.6073
-After Hours 3AM      ANOMALY    -0.5971
 ```
 
 ## Model Info
@@ -111,23 +120,12 @@ After Hours 3AM      ANOMALY    -0.5971
 - Total IPs: 5,606
 - Includes: location, ISP, risk_score, threat_type, MITRE ATT&CK mapping
 
-## MongoDB Import
+## Data Details
 
-### incidents
-```bash
-mongoimport --db siem_Dashboard --collection incidents --type csv --headerline --file anomaly_scores.csv
-```
+### incidents Collection
+Use `anomaly_prediction === -1` to filter anomalies. Display `anomaly_score` (0-100, lower = more suspicious).
 
-After import, add computed fields:
-- MITRE ATT&CK fields (lookup from `label`)
-- `severity` (compute from `anomaly_score` + `threat_flags`)
-- Workflow fields (`status: "new"`, `assigned_to: null`, etc.)
-
-### threat_intel
-```bash
-mongoimport --db siem_Dashboard --collection threat_intel --file ip_reputation_db.json --jsonArray
-```
-
+### threat_intel Collection
 Use IP address as `_id` for fast lookups.
 
 ## MITRE ATT&CK Mapping
