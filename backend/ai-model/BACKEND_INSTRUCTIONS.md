@@ -1,140 +1,143 @@
-# Backend Integration Guide - AI SIEM Model
+# Backend Integration Guide
 
-## GitHub Location
+Hey team! Here's everything you need to get the AI model working with the dashboard. I've tried to keep this as straightforward as possible.
+
+---
+
+## What's in the Folder
+
 ```
 backend/ai-model/
 ├── data/
-│   ├── anomaly_scores.csv      # → Import to incidents collection
-│   └── ip_reputation_db.json   # → Import to threat_intel collection
+│   ├── anomaly_scores.csv      ← Import this to MongoDB (incidents)
+│   └── ip_reputation_db.json   ← Import this to MongoDB (threat_intel)
 ├── model/
-│   ├── isolation_forest_model.pkl   # Trained AI model (optional for real-time)
-│   └── feature_scaler.pkl           # Scales input before scoring (optional)
-├── scripts/
-│   ├── generate_siem_data.py        # Reference only
-│   ├── preprocess_siem_data.py      # Reference only
-│   ├── train_isolation_forest.py    # Reference only
-│   ├── test_model.py                # Reference only
-│   └── quick_test.py                # Reference only
+│   ├── isolation_forest_model.pkl   ← Need this for scoring NEW logs
+│   └── feature_scaler.pkl           ← Need this for scoring NEW logs
+├── scripts/                         ← Just reference code, don't need to run
 └── README.md
 ```
 
 ---
 
-## FILES YOU NEED
+## Quick Start (Static Dashboard)
 
-| File | Location | Import To | Required |
-|------|----------|-----------|----------|
-| `anomaly_scores.csv` | `data/` | MongoDB `incidents` | ✅ YES |
-| `ip_reputation_db.json` | `data/` | MongoDB `threat_intel` | ✅ YES |
-| `isolation_forest_model.pkl` | `model/` | Backend service | ⚠️ Only if real-time scoring |
-| `feature_scaler.pkl` | `model/` | Backend service | ⚠️ Only if real-time scoring |
-| `scripts/*.py` | `scripts/` | N/A | ❌ Reference only |
+If you just want to display the pre-scored incidents:
 
----
-
-## MONGODB SETUP
-
-**Database name:** `siem_Dashboard`
-
-### Quick Import Commands
-
+**Step 1: Import the data**
 ```bash
-# Import incidents (from CSV)
+# incidents collection
 mongoimport --db siem_Dashboard --collection incidents --type csv --headerline --file data/anomaly_scores.csv
 
-# Import threat_intel (from JSON - needs transformation, see below)
-# The JSON is keyed by IP, so you'll need to convert it to array format first
+# threat_intel collection (need to transform first - see below)
 ```
+
+**Step 2: Run the post-import script** (converts types, adds computed fields)
+
+That's it! You'll have 6,050 incidents and 5,606 IPs ready to display.
 
 ---
 
-## Collection 1: incidents
+## Why We Need the Pickle Files
 
-### What's IN the CSV (24 columns)
+Here's the thing - the CSV already has all the logs scored. The AI model analyzed those 6,050 logs and assigned anomaly scores. So for a basic demo, you don't technically need the model files.
 
-The CSV already contains these fields - import directly:
+**BUT** - if you want a **live SIEM** that can:
+- Accept new logs from actual systems
+- Score them in real-time
+- Show fresh incidents on the dashboard
 
-```javascript
-{
-  // IDENTITY - WHO/WHAT/WHEN (6 fields)
-  timestamp:              String,   // "2026-02-06T20:54:11.846000" - convert to Date
-  source_ip:              String,   // e.g., "192.168.1.199"
-  dest_ip:                String,   // e.g., "81.189.236.130"
-  user:                   String,   // e.g., "blakeerik"
-  role:                   String,   // "IT_Admin" | "Manager" | "Teller" | "Analyst"
-  privilege:              String,   // "Critical" | "High" | "Medium" | "Low" | "None"
+Then you absolutely need both pickle files. Here's how it works:
 
-  // COMPUTED FEATURES - DETECTION METRICS (6 fields)
-  failed_login_count_1min: Number,  // ≥20 = Brute Force
-  bytes_out_sum_10min:     Number,  // >100,000,000 = Data Exfil
-  connection_count_1min:   Number,  // >5 = Port Scan
-  travel_speed_mph:        Number,  // >500 = Impossible Travel
-  hour_of_day:             Number,  // 0-23
-  is_weekend:              Boolean, // true/false (imported as "True"/"False" strings)
-
-  // AI MODEL OUTPUT - SCORES (3 fields)
-  anomaly_prediction:      Number,  // -1 = Anomaly, 1 = Normal
-  anomaly_score:           Number,  // 0-100 (LOWER = MORE SUSPICIOUS)
-  anomaly_score_raw:       Number,  // Raw Isolation Forest score (negative = more anomalous)
-
-  // THREAT FLAGS - RULE-BASED DETECTIONS (6 fields)
-  flag_brute_force:        Boolean, // true/false
-  flag_impossible_travel:  Boolean,
-  flag_data_exfiltration:  Boolean,
-  flag_port_scan:          Boolean,
-  flag_after_hours:        Boolean,
-  threat_flags:            Number,  // Count of true flags (0-5)
-
-  // CLASSIFICATION (1 field)
-  label:                   String,  // Attack type:
-                                    // "Normal", "Brute Force", "Port Scan",
-                                    // "Beaconing", "Impossible Travel",
-                                    // "Data Exfiltration", "After Hours"
-
-  // INTERNAL USE (2 fields - can drop these)
-  ground_truth:            Number,  // For model evaluation only
-  prediction_binary:       Number   // For model evaluation only
-}
+```
+New Log → Extract Features → Scale with feature_scaler.pkl → Score with isolation_forest_model.pkl → Save to MongoDB
 ```
 
-### What Backend ADDS (14 fields)
+### Real-Time Scoring Endpoint
 
-After import, compute/add these fields:
+If you want to build this, here's a simple Python service:
 
-```javascript
-{
-  // AUTO-GENERATED
-  _id:                    ObjectId,  // MongoDB auto-generates
+```python
+# scoring_service.py
+from flask import Flask, request, jsonify
+import joblib
+import numpy as np
 
-  // MITRE ATT&CK - Compute from 'label' field (4 fields)
-  mitre_technique_id:     String,    // e.g., "T1110"
-  mitre_technique_name:   String,    // e.g., "Brute Force"
-  mitre_tactic:           String,    // e.g., "Credential Access"
-  mitre_reference_url:    String,    // e.g., "https://attack.mitre.org/techniques/T1110/"
+app = Flask(__name__)
 
-  // SEVERITY - Compute from anomaly_score + threat_flags (1 field)
-  severity:               String,    // "critical" | "high" | "medium" | "low"
+# Load model and scaler once at startup
+model = joblib.load('model/isolation_forest_model.pkl')
+scaler = joblib.load('model/feature_scaler.pkl')
 
-  // SOC WORKFLOW - Initialize with defaults (8 fields)
-  status:                 String,    // Initialize: "new"
-  assigned_to:            String,    // Initialize: null
-  resolution:             String,    // Initialize: null
-  resolution_reason:      String,    // Initialize: null
-  blocked_ip:             String,    // Initialize: null
-  notes:                  Array,     // Initialize: []
-  created_at:             Date,      // Set to import timestamp
-  updated_at:             Date,      // Set to import timestamp
-  resolved_at:            Date,      // Initialize: null
-  resolved_by:            String     // Initialize: null
-}
+@app.route('/score', methods=['POST'])
+def score_log():
+    data = request.json
+    
+    # Extract the 6 features the model expects
+    features = np.array([[
+        data['failed_login_count_1min'],
+        data['bytes_out_sum_10min'],
+        data['connection_count_1min'],
+        data['travel_speed_mph'],
+        data['hour_of_day'],
+        1 if data['is_weekend'] else 0
+    ]])
+    
+    # Scale and predict
+    scaled = scaler.transform(features)
+    prediction = model.predict(scaled)[0]  # -1 = anomaly, 1 = normal
+    score_raw = model.decision_function(scaled)[0]
+    
+    # Convert to 0-100 scale (lower = more suspicious)
+    score = int((score_raw + 0.5) * 100)
+    score = max(0, min(100, score))
+    
+    return jsonify({
+        'anomaly_prediction': int(prediction),
+        'anomaly_score': score,
+        'anomaly_score_raw': float(score_raw)
+    })
+
+if __name__ == '__main__':
+    app.run(port=5001)
 ```
 
-### Post-Import Script (Run After mongoimport)
+Your Node.js backend can call this service whenever a new log comes in.
+
+---
+
+## Database Setup
+
+**Database:** `siem_Dashboard`
+
+### Collection: incidents
+
+What's already in the CSV (24 columns):
+- Identity: timestamp, source_ip, dest_ip, user, role, privilege
+- Features: failed_login_count_1min, bytes_out_sum_10min, connection_count_1min, travel_speed_mph, hour_of_day, is_weekend
+- AI Scores: anomaly_prediction (-1=bad, 1=good), anomaly_score (0-100, lower=worse), anomaly_score_raw
+- Threat Flags: flag_brute_force, flag_impossible_travel, flag_data_exfiltration, flag_port_scan, flag_after_hours, threat_flags (count)
+- Label: "Brute Force", "Port Scan", "Beaconing", "Impossible Travel", "Data Exfiltration", "After Hours", "Normal"
+
+What you need to ADD after import:
+- MITRE fields (compute from label)
+- severity (compute from anomaly_score + threat_flags)
+- Workflow fields (status, assigned_to, resolution, notes, etc.)
+
+### Collection: threat_intel
+
+The JSON file has IP details - location, ISP, risk_score, threat_type, etc. Use IP address as `_id` for fast lookups.
+
+---
+
+## Post-Import Script
+
+Run this after importing the CSV:
 
 ```javascript
-// MongoDB shell or Node.js script
+// Run in MongoDB shell or as a Node.js script
 
-// 1. Convert timestamp strings to Date objects
+// 1. Convert timestamp strings to Date
 db.incidents.updateMany({}, [
   { $set: { timestamp: { $dateFromString: { dateString: "$timestamp" } } } }
 ]);
@@ -151,69 +154,26 @@ db.incidents.updateMany({}, [
   }}
 ]);
 
-// 3. Add MITRE ATT&CK fields based on label
-const MITRE_MAPPING = {
-  "Brute Force": {
-    technique_id: "T1110",
-    technique_name: "Brute Force",
-    tactic: "Credential Access",
-    reference_url: "https://attack.mitre.org/techniques/T1110/"
-  },
-  "Port Scan": {
-    technique_id: "T1046",
-    technique_name: "Network Service Discovery",
-    tactic: "Discovery",
-    reference_url: "https://attack.mitre.org/techniques/T1046/"
-  },
-  "Beaconing": {
-    technique_id: "T1071",
-    technique_name: "Application Layer Protocol",
-    tactic: "Command and Control",
-    reference_url: "https://attack.mitre.org/techniques/T1071/"
-  },
-  "Impossible Travel": {
-    technique_id: "T1078",
-    technique_name: "Valid Accounts",
-    tactic: "Initial Access",
-    reference_url: "https://attack.mitre.org/techniques/T1078/"
-  },
-  "Data Exfiltration": {
-    technique_id: "T1041",
-    technique_name: "Exfiltration Over C2 Channel",
-    tactic: "Exfiltration",
-    reference_url: "https://attack.mitre.org/techniques/T1041/"
-  },
-  "After Hours": {
-    technique_id: "T1078.001",
-    technique_name: "Valid Accounts: Default Accounts",
-    tactic: "Persistence",
-    reference_url: "https://attack.mitre.org/techniques/T1078/001/"
-  }
+// 3. Add MITRE mapping based on label
+const mitreMap = {
+  "Brute Force": { id: "T1110", name: "Brute Force", tactic: "Credential Access" },
+  "Port Scan": { id: "T1046", name: "Network Service Discovery", tactic: "Discovery" },
+  "Beaconing": { id: "T1071", name: "Application Layer Protocol", tactic: "Command and Control" },
+  "Impossible Travel": { id: "T1078", name: "Valid Accounts", tactic: "Initial Access" },
+  "Data Exfiltration": { id: "T1041", name: "Exfiltration Over C2 Channel", tactic: "Exfiltration" },
+  "After Hours": { id: "T1078.001", name: "Valid Accounts: Default Accounts", tactic: "Persistence" }
 };
 
-// Apply MITRE mapping
-Object.entries(MITRE_MAPPING).forEach(([label, mitre]) => {
-  db.incidents.updateMany(
-    { label: label },
-    { $set: {
-      mitre_technique_id: mitre.technique_id,
-      mitre_technique_name: mitre.technique_name,
+Object.entries(mitreMap).forEach(([label, mitre]) => {
+  db.incidents.updateMany({ label }, { 
+    $set: {
+      mitre_technique_id: mitre.id,
+      mitre_technique_name: mitre.name,
       mitre_tactic: mitre.tactic,
-      mitre_reference_url: mitre.reference_url
-    }}
-  );
+      mitre_reference_url: `https://attack.mitre.org/techniques/${mitre.id.replace('.', '/')}/`
+    }
+  });
 });
-
-// Set null for Normal
-db.incidents.updateMany(
-  { label: "Normal" },
-  { $set: {
-    mitre_technique_id: null,
-    mitre_technique_name: null,
-    mitre_tactic: null,
-    mitre_reference_url: null
-  }}
-);
 
 // 4. Calculate severity
 db.incidents.updateMany({}, [
@@ -221,19 +181,9 @@ db.incidents.updateMany({}, [
     severity: {
       $switch: {
         branches: [
-          { case: { $or: [
-            { $lt: ["$anomaly_score", 25] },
-            { $gte: ["$threat_flags", 3] },
-            { $eq: ["$label", "Beaconing"] }
-          ]}, then: "critical" },
-          { case: { $or: [
-            { $lt: ["$anomaly_score", 50] },
-            { $gte: ["$threat_flags", 2] }
-          ]}, then: "high" },
-          { case: { $or: [
-            { $lt: ["$anomaly_score", 70] },
-            { $gte: ["$threat_flags", 1] }
-          ]}, then: "medium" }
+          { case: { $or: [{ $lt: ["$anomaly_score", 25] }, { $gte: ["$threat_flags", 3] }, { $eq: ["$label", "Beaconing"] }] }, then: "critical" },
+          { case: { $or: [{ $lt: ["$anomaly_score", 50] }, { $gte: ["$threat_flags", 2] }] }, then: "high" },
+          { case: { $or: [{ $lt: ["$anomaly_score", 70] }, { $gte: ["$threat_flags", 1] }] }, then: "medium" }
         ],
         default: "low"
       }
@@ -247,466 +197,210 @@ db.incidents.updateMany({}, {
     status: "new",
     assigned_to: null,
     resolution: null,
-    resolution_reason: null,
-    blocked_ip: null,
     notes: [],
     created_at: new Date(),
-    updated_at: new Date(),
-    resolved_at: null,
-    resolved_by: null
+    updated_at: new Date()
   }
 });
 
 // 6. Create indexes
 db.incidents.createIndex({ timestamp: -1 });
 db.incidents.createIndex({ source_ip: 1 });
-db.incidents.createIndex({ user: 1 });
-db.incidents.createIndex({ anomaly_prediction: 1 });
 db.incidents.createIndex({ severity: 1 });
 db.incidents.createIndex({ status: 1 });
 db.incidents.createIndex({ label: 1 });
-
-// 7. Drop internal columns (optional)
-db.incidents.updateMany({}, { $unset: { ground_truth: "", prediction_binary: "" } });
 ```
 
 ---
 
-## Collection 2: threat_intel
+## API Endpoints
 
-### What's IN the JSON (15 fields)
-
-The JSON is structured as `{ "ip_address": { data }, ... }`. Transform to array before import.
-
-```javascript
-{
-  ip:                     String,   // e.g., "81.189.236.130"
-  location: {
-    city:                 String,   // e.g., "Moscow"
-    country:              String,   // e.g., "Russia"
-    latitude:             Number,   // e.g., 55.7558
-    longitude:            Number    // e.g., 37.6173
-  },
-  isp:                    String,   // e.g., "DarkNet Hosting"
-  risk_score:             Number,   // 0-100 (HIGHER = MORE RISKY)
-  threat_type:            String,   // e.g., "Credential Attack", "Legitimate"
-  description:            String,   // Human-readable
-  category:               String,   // e.g., "Brute Force", "Normal External"
-  mitre_attack:           Object,   // null for legitimate IPs, or:
-                                    // { technique_id, technique_name, tactic, reference_url }
-  last_seen:              String,   // Convert to Date
-  is_internal:            Boolean,  // true for 192.168.x.x, 10.x.x.x
-  status:                 String    // "Active"
-}
-```
-
-### What Backend ADDS (6 fields)
-
-```javascript
-{
-  _id:                    String,   // Set to IP address for fast lookups
-  blocked_at:             Date,     // Initialize: null
-  blocked_by:             String,   // Initialize: null
-  blocked_reason:         String,   // Initialize: null
-  whitelisted_at:         Date,     // Initialize: null
-  whitelisted_by:         String,   // Initialize: null
-  whitelisted_reason:     String    // Initialize: null
-}
-```
-
-### Import Script (Node.js)
-
-```javascript
-const fs = require('fs');
-const { MongoClient } = require('mongodb');
-
-async function importThreatIntel() {
-  const client = await MongoClient.connect('mongodb://localhost:27017');
-  const db = client.db('siem_Dashboard');
-  
-  // Read JSON file
-  const data = JSON.parse(fs.readFileSync('data/ip_reputation_db.json'));
-  
-  // Transform to array with _id = ip
-  const documents = Object.entries(data).map(([ip, info]) => ({
-    _id: ip,
-    ...info,
-    last_seen: new Date(info.last_seen),
-    // Add workflow fields
-    blocked_at: null,
-    blocked_by: null,
-    blocked_reason: null,
-    whitelisted_at: null,
-    whitelisted_by: null,
-    whitelisted_reason: null
-  }));
-  
-  // Insert
-  await db.collection('threat_intel').insertMany(documents);
-  
-  // Create index on risk_score for sorting
-  await db.collection('threat_intel').createIndex({ risk_score: -1 });
-  
-  console.log(`Imported ${documents.length} IPs`);
-  client.close();
-}
-
-importThreatIntel();
-```
-
----
-
-## API ENDPOINTS
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/incidents` | List incidents with filters & pagination |
-| GET | `/api/incidents/:id` | Get single incident details |
+| Method | Endpoint | What it does |
+|--------|----------|--------------|
+| GET | `/api/incidents` | List incidents (with filters: status, severity, label) |
+| GET | `/api/incidents/:id` | Get one incident's full details |
 | PUT | `/api/incidents/:id/status` | Update status (new → investigating) |
 | PUT | `/api/incidents/:id/close` | Close as true/false positive |
-| GET | `/api/threat/:ip` | Lookup IP in threat_intel |
+| GET | `/api/threat/:ip` | Lookup IP threat info |
 | PUT | `/api/threat/:ip/block` | Block an IP |
-| GET | `/api/stats/dashboard` | Summary stats for dashboard |
+| GET | `/api/stats/dashboard` | Summary stats for dashboard widgets |
 
 ---
 
-## API RESPONSE EXAMPLES
+## Helper Functions
 
-### GET /api/incidents
-
-Query params: `?status=new&severity=critical&page=1&limit=20`
-
-```json
-{
-  "success": true,
-  "data": {
-    "incidents": [
-      {
-        "_id": "65c1a2b3d4e5f6789012345",
-        "timestamp": "2026-02-06T20:54:11.846Z",
-        "source_ip": "192.168.1.33",
-        "dest_ip": "81.189.236.130",
-        "user": "ericfarmer",
-        "role": "Teller",
-        "privilege": "Low",
-        "label": "Brute Force",
-        "anomaly_score": 23.5,
-        "severity": "critical",
-        "status": "new",
-        "threat_flags": 2,
-        "mitre_tactic": "Credential Access"
-      }
-    ],
-    "pagination": {
-      "total": 847,
-      "page": 1,
-      "limit": 20,
-      "pages": 43
-    }
-  }
-}
-```
-
-### GET /api/incidents/:id
-
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "65c1a2b3d4e5f6789012345",
-    "timestamp": "2026-02-06T20:54:11.846Z",
-    "source_ip": "192.168.1.33",
-    "dest_ip": "81.189.236.130",
-    "user": "ericfarmer",
-    "role": "Teller",
-    "privilege": "Low",
-    "failed_login_count_1min": 25,
-    "bytes_out_sum_10min": 500,
-    "connection_count_1min": 25,
-    "travel_speed_mph": 0,
-    "hour_of_day": 3,
-    "is_weekend": false,
-    "anomaly_prediction": -1,
-    "anomaly_score": 23.5,
-    "anomaly_score_raw": -0.6819,
-    "flag_brute_force": true,
-    "flag_impossible_travel": false,
-    "flag_data_exfiltration": false,
-    "flag_port_scan": true,
-    "flag_after_hours": true,
-    "threat_flags": 3,
-    "label": "Brute Force",
-    "mitre_technique_id": "T1110",
-    "mitre_technique_name": "Brute Force",
-    "mitre_tactic": "Credential Access",
-    "mitre_reference_url": "https://attack.mitre.org/techniques/T1110/",
-    "severity": "critical",
-    "status": "new",
-    "assigned_to": null,
-    "resolution": null,
-    "resolution_reason": null,
-    "blocked_ip": null,
-    "notes": [],
-    "created_at": "2026-02-06T20:54:11.846Z",
-    "updated_at": "2026-02-06T20:54:11.846Z",
-    "resolved_at": null,
-    "resolved_by": null
-  }
-}
-```
-
-### GET /api/stats/dashboard
-
-```json
-{
-  "success": true,
-  "data": {
-    "total_incidents": 847,
-    "by_severity": {
-      "critical": 45,
-      "high": 120,
-      "medium": 350,
-      "low": 332
-    },
-    "by_status": {
-      "new": 500,
-      "investigating": 50,
-      "true_positive": 200,
-      "false_positive": 97
-    },
-    "by_attack_type": {
-      "Brute Force": 320,
-      "Impossible Travel": 119,
-      "Port Scan": 120,
-      "Data Exfiltration": 110,
-      "Beaconing": 80,
-      "After Hours": 87,
-      "Normal": 11
-    },
-    "blocked_ips_count": 15,
-    "recent_24h": 156
-  }
-}
-```
-
-### GET /api/threat/:ip
-
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "81.189.236.130",
-    "ip": "81.189.236.130",
-    "location": {
-      "city": "Moscow",
-      "country": "Russia",
-      "latitude": 55.7558,
-      "longitude": 37.6173
-    },
-    "isp": "DarkNet Hosting",
-    "risk_score": 90,
-    "threat_type": "Credential Attack",
-    "description": "IP associated with automated password guessing attacks",
-    "category": "Brute Force",
-    "mitre_attack": {
-      "technique_id": "T1110",
-      "technique_name": "Brute Force",
-      "tactic": "Credential Access",
-      "reference_url": "https://attack.mitre.org/techniques/T1110/"
-    },
-    "last_seen": "2026-02-09T20:43:24.552Z",
-    "is_internal": false,
-    "status": "Active",
-    "blocked_at": null,
-    "blocked_by": null,
-    "blocked_reason": null,
-    "whitelisted_at": null,
-    "whitelisted_by": null,
-    "whitelisted_reason": null
-  }
-}
-```
-
----
-
-## API REQUEST EXAMPLES
-
-### PUT /api/incidents/:id/status
-
-```json
-// Request
-{
-  "status": "investigating",
-  "assigned_to": "analyst_john"
-}
-
-// Response
-{
-  "success": true,
-  "message": "Incident status updated",
-  "data": {
-    "_id": "65c1a2b3d4e5f6789012345",
-    "status": "investigating",
-    "assigned_to": "analyst_john",
-    "updated_at": "2026-02-10T14:30:00.000Z"
-  }
-}
-```
-
-### PUT /api/incidents/:id/close
-
-```json
-// Request
-{
-  "status": "true_positive",
-  "resolution": "blocked",
-  "resolution_reason": "Confirmed brute force attack from external IP",
-  "blocked_ip": "81.189.236.130",
-  "resolved_by": "analyst_john"
-}
-
-// Response
-{
-  "success": true,
-  "message": "Incident closed and IP blocked",
-  "data": {
-    "_id": "65c1a2b3d4e5f6789012345",
-    "status": "true_positive",
-    "resolution": "blocked",
-    "blocked_ip": "81.189.236.130",
-    "resolved_at": "2026-02-10T14:35:00.000Z",
-    "resolved_by": "analyst_john"
-  }
-}
-```
-
-### PUT /api/threat/:ip/block
-
-```json
-// Request
-{
-  "blocked_by": "analyst_john",
-  "blocked_reason": "Incident #65c1a2b3d4e5f6789012345 - Brute Force"
-}
-
-// Response
-{
-  "success": true,
-  "message": "IP blocked successfully",
-  "data": {
-    "ip": "81.189.236.130",
-    "status": "Blocked",
-    "blocked_at": "2026-02-10T14:35:00.000Z",
-    "blocked_by": "analyst_john"
-  }
-}
-```
-
----
-
-## HELPER CODE
-
-### Severity Calculation (Node.js)
-
+### Severity Calculation
 ```javascript
 function calculateSeverity(anomaly_score, threat_flags, label) {
-  if (anomaly_score < 25 || threat_flags >= 3 || label === "Beaconing") {
-    return "critical";
-  }
-  if (anomaly_score < 50 || threat_flags >= 2) {
-    return "high";
-  }
-  if (anomaly_score < 70 || threat_flags >= 1) {
-    return "medium";
-  }
+  if (anomaly_score < 25 || threat_flags >= 3 || label === "Beaconing") return "critical";
+  if (anomaly_score < 50 || threat_flags >= 2) return "high";
+  if (anomaly_score < 70 || threat_flags >= 1) return "medium";
   return "low";
 }
 ```
 
-### MITRE Mapping (Node.js)
-
+### MITRE Mapping
 ```javascript
 const MITRE_MAPPING = {
-  "Brute Force": {
-    technique_id: "T1110",
-    technique_name: "Brute Force",
-    tactic: "Credential Access",
-    reference_url: "https://attack.mitre.org/techniques/T1110/"
-  },
-  "Port Scan": {
-    technique_id: "T1046",
-    technique_name: "Network Service Discovery",
-    tactic: "Discovery",
-    reference_url: "https://attack.mitre.org/techniques/T1046/"
-  },
-  "Beaconing": {
-    technique_id: "T1071",
-    technique_name: "Application Layer Protocol",
-    tactic: "Command and Control",
-    reference_url: "https://attack.mitre.org/techniques/T1071/"
-  },
-  "Impossible Travel": {
-    technique_id: "T1078",
-    technique_name: "Valid Accounts",
-    tactic: "Initial Access",
-    reference_url: "https://attack.mitre.org/techniques/T1078/"
-  },
-  "Data Exfiltration": {
-    technique_id: "T1041",
-    technique_name: "Exfiltration Over C2 Channel",
-    tactic: "Exfiltration",
-    reference_url: "https://attack.mitre.org/techniques/T1041/"
-  },
-  "After Hours": {
-    technique_id: "T1078.001",
-    technique_name: "Valid Accounts: Default Accounts",
-    tactic: "Persistence",
-    reference_url: "https://attack.mitre.org/techniques/T1078/001/"
-  },
+  "Brute Force": { technique_id: "T1110", technique_name: "Brute Force", tactic: "Credential Access", reference_url: "https://attack.mitre.org/techniques/T1110/" },
+  "Port Scan": { technique_id: "T1046", technique_name: "Network Service Discovery", tactic: "Discovery", reference_url: "https://attack.mitre.org/techniques/T1046/" },
+  "Beaconing": { technique_id: "T1071", technique_name: "Application Layer Protocol", tactic: "Command and Control", reference_url: "https://attack.mitre.org/techniques/T1071/" },
+  "Impossible Travel": { technique_id: "T1078", technique_name: "Valid Accounts", tactic: "Initial Access", reference_url: "https://attack.mitre.org/techniques/T1078/" },
+  "Data Exfiltration": { technique_id: "T1041", technique_name: "Exfiltration Over C2 Channel", tactic: "Exfiltration", reference_url: "https://attack.mitre.org/techniques/T1041/" },
+  "After Hours": { technique_id: "T1078.001", technique_name: "Valid Accounts: Default Accounts", tactic: "Persistence", reference_url: "https://attack.mitre.org/techniques/T1078/001/" },
   "Normal": null
 };
-
-function getMitreMapping(label) {
-  return MITRE_MAPPING[label] || null;
-}
 ```
 
 ---
 
-## DATA STATS
+## Data Stats
 
 **anomaly_scores.csv:**
-- Total Records: 6,050
-- Anomalies (prediction = -1): 847 (14%)
-- Attack Distribution:
-  - Brute Force: 320
-  - Port Scan: 120
-  - Impossible Travel: 119
-  - Data Exfiltration: 110
-  - After Hours: 87
-  - Beaconing: 80
-  - Normal: 5,214
+- 6,050 total records
+- 847 anomalies (14%)
+- Brute Force: 320, Port Scan: 120, Impossible Travel: 119, Data Exfil: 110, After Hours: 87, Beaconing: 80
 
 **ip_reputation_db.json:**
-- Total IPs: 5,606
-- All IPs in CSV have matching entries in JSON
+- 5,606 IPs with geo/threat data
 
 ---
 
-## QUICK CHECKLIST FOR BACKEND
+## Future Enhancements
+
+### Docker Setup (Optional)
+
+If you want to containerize everything:
+
+```yaml
+# docker-compose.yml
+version: '3.8'
+services:
+  mongodb:
+    image: mongo:latest
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  backend:
+    build: ./backend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - mongodb
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017/siem_Dashboard
+
+  scoring-service:
+    build: ./ai-model
+    ports:
+      - "5001:5001"
+
+volumes:
+  mongo_data:
+```
+
+### Elasticsearch (For Production Scale)
+
+MongoDB works great for our demo (6K records is nothing). But real SIEMs use Elasticsearch because:
+- Better full-text search across log messages
+- Built-in aggregations for dashboards
+- Scales to millions of logs
+- Kibana integration out of the box
+
+If we ever need to scale up, we'd migrate from MongoDB to Elasticsearch. For now, MongoDB is simpler and does the job.
+
+---
+
+## NLP Chat Integration (Ollama / Gemini Pro)
+
+We're building a chat feature where analysts can ask questions in plain English like:
+- "Show me all brute force attacks from yesterday"
+- "Which IPs should I block?"
+- "Summarize threats for user john_smith"
+
+### Option 1: Gemini Pro (Easier)
+
+```javascript
+// chatController.js
+const { GoogleGenerativeAI } = require("@google/generative-ai");
+
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+
+async function handleChatQuery(userMessage, incidentContext) {
+  const model = genAI.getGenerativeModel({ model: "gemini-pro" });
+  
+  const prompt = `You are a SIEM security analyst assistant. Based on the following incident data, answer the user's question.
+
+Incident Context:
+${JSON.stringify(incidentContext, null, 2)}
+
+User Question: ${userMessage}
+
+Provide a helpful, security-focused response.`;
+
+  const result = await model.generateContent(prompt);
+  return result.response.text();
+}
+```
+
+### Option 2: Ollama (Local, Free, Privacy-Focused)
+
+```javascript
+// chatController.js - using Ollama
+const axios = require('axios');
+
+async function handleChatQuery(userMessage, incidentContext) {
+  const response = await axios.post('http://localhost:11434/api/generate', {
+    model: 'llama3',  // or 'mistral'
+    prompt: `You are a SIEM security analyst assistant. Based on the following incident data, answer the user's question.
+
+Incident Context:
+${JSON.stringify(incidentContext, null, 2)}
+
+User Question: ${userMessage}
+
+Provide a helpful, security-focused response.`,
+    stream: false
+  });
+  
+  return response.data.response;
+}
+```
+
+**Ollama Setup:**
+```bash
+# Install Ollama
+curl https://ollama.ai/install.sh | sh
+
+# Pull a model (run once)
+ollama pull llama3
+
+# Ollama runs on localhost:11434
+```
+
+### Which to Choose?
+
+| | Gemini Pro | Ollama |
+|-|------------|--------|
+| Setup | Just API key | Download 4-8GB model |
+| Cost | Free tier: 60 req/min | Free forever |
+| Speed | Fast (cloud) | Depends on your GPU |
+| Privacy | Data sent to Google | Everything local |
+| Quality | Excellent | Good (llama3 is solid) |
+
+For the demo, I'd say go with **Gemini Pro** - it's easier to set up and the responses are great. You can mention Ollama as a "privacy-focused alternative for production" in the presentation.
+
+---
+
+## Quick Checklist
 
 - [ ] Clone repo: `git clone https://github.com/nebuliumhd/Cyberpunks.git`
-- [ ] Navigate to: `cd backend/ai-model`
-- [ ] Create database: `use siem_Dashboard`
-- [ ] Import incidents CSV
-- [ ] Run post-import script (convert types, add MITRE, calculate severity, init workflow)
-- [ ] Import threat_intel JSON (transform to array, add _id = ip)
-- [ ] Create indexes
+- [ ] `cd backend/ai-model`
+- [ ] Import incidents CSV to MongoDB
+- [ ] Run post-import script
+- [ ] Import threat_intel JSON
 - [ ] Build API endpoints
-- [ ] Test with sample queries
-
----
-
-## CONTACT
-
-Questions? Reach out to the AI/ML team.
+- [ ] (Optional) Set up real-time scoring service
+- [ ] (Optional) Add NLP chat with Gemini/Ollama
