@@ -16,7 +16,7 @@ backend/ai-model/
 │   └── feature_scaler.pkl          ← Feature scaling (read-only)
 ├── scoring_service.py           ← Flask API - START THIS for simulate attack
 ├── fakeLogGenerator.js          ← Generates fake attack logs
-├── simulateAttackRoute.js       ← Express route - COPY to your backend
+├── simulateAttackRoute.js       ← (removed) Express integration
 ├── BACKEND_INSTRUCTIONS.md      ← This file
 └── requirements.txt             ← pip install -r requirements.txt
 ```
@@ -50,10 +50,9 @@ pip install -r requirements.txt
 python scoring_service.py
 # → Runs on http://localhost:5001
 
-# 3. In your Express backend:
-#    - Copy fakeLogGenerator.js to your project
-#    - Copy simulateAttackRoute.js to your project  
-#    - Add: app.use('/api', require('./simulateAttackRoute'))
+# 3. Flask simulation endpoint
+#    - The Express-based simulate route was removed.
+#    - Implement `/api/simulate-attack` in `backend/app.py` if you want the "Simulate Attack" button.
 
 # 4. Test: POST /api/simulate-attack {"type": "brute_force"}
 #    → Returns 3-5 new scored incidents!
@@ -68,7 +67,7 @@ When the user clicks "Simulate Attack":
 ```
 1. fakeLogGenerator.js creates 3-5 fake logs (random bank employees, IPs, timestamps)
                     ↓
-2. simulateAttackRoute.js sends them to scoring_service.py
+2. your backend `/api/simulate-attack` endpoint sends them to `scoring_service.py`
                     ↓
 3. scoring_service.py scores using pickle files (NO RETRAINING - read-only)
                     ↓
@@ -378,8 +377,7 @@ For the demo, I'd say go with **Gemini Pro** - it's easier to set up and the res
 ### Phase 2: Simulate Attack
 - [ ] `pip install -r requirements.txt`
 - [ ] Start scoring service: `python scoring_service.py`
-- [ ] Copy `fakeLogGenerator.js` and `simulateAttackRoute.js` to your Express backend
-- [ ] Add route: `app.use('/api', require('./simulateAttackRoute'))`
+- [ ] Implement a Flask `/api/simulate-attack` endpoint in `backend/app.py` that generates fake logs and calls `scoring_service.py`
 - [ ] Test: `POST /api/simulate-attack {"type": "brute_force"}`
 
 ### Phase 3: NLP Chat (Optional)

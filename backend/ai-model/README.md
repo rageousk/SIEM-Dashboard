@@ -16,7 +16,7 @@ backend/ai-model/
 │   └── feature_scaler.pkl          ← Feature scaling (read-only)
 ├── scoring_service.py           ← Python Flask API for real-time scoring
 ├── fakeLogGenerator.js          ← Generates fake attack logs
-├── simulateAttackRoute.js       ← Express route for "Simulate Attack"
+├── simulateAttackRoute.js       ← (removed) Express integration for "Simulate Attack"
 ├── BACKEND_INSTRUCTIONS.md      ← Detailed setup guide
 └── requirements.txt             ← Python dependencies
 ```
@@ -45,10 +45,9 @@ pip install flask flask-cors joblib numpy
 # 2. Start scoring service (keep running in separate terminal)
 python scoring_service.py
 
-# 3. Add Express routes to your backend
-#    - Copy fakeLogGenerator.js to your project
-#    - Copy simulateAttackRoute.js to your project
-#    - Add: app.use('/api', require('./simulateAttackRoute'))
+# 3. Flask simulation endpoint
+#    - The Express-based simulate route was removed.
+#    - If you still want /api/simulate-attack, add a Flask implementation in `backend/app.py`.
 
 # 4. Test it!
 # Health check: GET http://localhost:5001/health
