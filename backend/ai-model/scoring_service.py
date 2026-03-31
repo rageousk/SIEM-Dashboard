@@ -262,6 +262,22 @@ def get_incidents():
         skip = int(request.args.get('skip', 0))
         
         incidents = list(db.incidents.find({}, {'_id': 0}).skip(skip).limit(limit))
+        
+        for inc in incidents:
+            src_ip = inc.get('source_ip')
+            if src_ip and src_ip in ip_reputation_db:
+                ip_data = ip_reputation_db[src_ip]
+                inc['ip_country'] = ip_data.get('country')
+                inc['ip_city'] = ip_data.get('city')
+                inc['ip_location'] = ip_data.get('location')
+                inc['ip_isp'] = ip_data.get('isp')
+            
+            dst_ip = inc.get('dest_ip')
+            if dst_ip and dst_ip in ip_reputation_db:
+                ip_data = ip_reputation_db[dst_ip]
+                inc['dest_ip_country'] = ip_data.get('country')
+                inc['dest_ip_city'] = ip_data.get('city')
+        
         return jsonify(incidents)
     except Exception as e:
         return jsonify({"error": str(e)}), 500

@@ -73,6 +73,12 @@ export interface Incident {
   flag_after_hours: number;
   threat_flags: number;
   severity?: string;
+  ip_country?: string;
+  ip_city?: string;
+  ip_location?: { city?: string; country?: string; latitude?: number; longitude?: number };
+  ip_isp?: string;
+  dest_ip_country?: string;
+  dest_ip_city?: string;
 }
 
 export async function healthCheck(): Promise<{ status: string; model_loaded: boolean }> {

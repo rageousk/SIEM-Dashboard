@@ -47,6 +47,7 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
     { key: 'anomaly_score', label: 'Risk', width: '80px' },
     { key: 'label', label: 'Attack Type', width: '140px' },
     { key: 'source_ip', label: 'Source IP', width: '130px' },
+    { key: 'ip_country', label: 'Location', width: '120px' },
     { key: 'role', label: 'Role', width: '100px' },
     { key: 'user', label: 'User', width: '100px' },
     { key: 'privilege', label: 'Privilege', width: '100px' },
@@ -215,6 +216,11 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
                   onClick={() => onIPClick(incident.source_ip || '', incident)}
                 >
                   {incident.source_ip || 'N/A'}
+                </td>
+                <td>
+                  {incident.ip_city || incident.ip_country 
+                    ? `${incident.ip_city ? incident.ip_city + ', ' : ''}${incident.ip_country || ''}`
+                    : '-'}
                 </td>
                 <td>{incident.role || 'N/A'}</td>
                 <td>{incident.user || 'N/A'}</td>
