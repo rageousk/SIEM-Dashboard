@@ -12,7 +12,7 @@ import joblib
 import numpy as np
 import json
 import os
-from dotenv import load_dotenv
+from dotenv import load_dotenv # type: ignore
 from pymongo import MongoClient
 from bson import ObjectId
 
