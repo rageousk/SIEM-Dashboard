@@ -1,0 +1,158 @@
+const SCORING_API = "http://localhost:5001";
+
+export interface ScoredLog {
+  failed_login_count_1min: number;
+  bytes_out_sum_10min: number;
+  connection_count_1min: number;
+  travel_speed_mph: number;
+  hour_of_day: number;
+  is_weekend: boolean;
+  privilege: string;
+  dest_ip: string;
+  label: string;
+  threat_flags: number;
+}
+
+export interface ScoreResult {
+  anomaly_prediction: number;
+  anomaly_score: number;
+  anomaly_score_raw: number;
+  risk_score: number;
+  priority_score: number;
+  severity: string;
+}
+
+export interface IPInfo {
+  ip: string;
+  country?: string;
+  country_code?: string;
+  city?: string;
+  location?: {
+    city?: string;
+    country?: string;
+    latitude?: number;
+    longitude?: number;
+  };
+  isp?: string;
+  domain?: string;
+  is_tor_node?: boolean;
+  is_vpn?: boolean;
+  is_proxy?: boolean;
+  is_datacenter?: boolean;
+  abuse_velocity?: string;
+  total_reports?: number;
+  num_distinct_users?: number;
+  risk_score?: number;
+  threat_type?: string | string[];
+  last_reported?: string;
+}
+
+export interface Incident {
+  _id?: string;
+  timestamp?: string;
+  source_ip: string;
+  dest_ip: string;
+  user: string;
+  privilege: string;
+  role?: string;
+  failed_login_count_1min: number;
+  bytes_out_sum_10min: number;
+  connection_count_1min: number;
+  travel_speed_mph: number;
+  hour_of_day: number;
+  is_weekend?: boolean;
+  anomaly_score: number;
+  anomaly_score_raw?: number;
+  risk_score?: number;
+  priority_score: number;
+  label: string;
+  flag_brute_force: number;
+  flag_impossible_travel: number;
+  flag_data_exfiltration: number;
+  flag_port_scan: number;
+  flag_after_hours: number;
+  threat_flags: number;
+  severity?: string;
+  ip_country?: string;
+  ip_city?: string;
+  ip_location?: { city?: string; country?: string; latitude?: number; longitude?: number };
+  ip_isp?: string;
+  dest_ip_country?: string;
+  dest_ip_city?: string;
+}
+
+export async function healthCheck(): Promise<{ status: string; model_loaded: boolean }> {
+  const res = await fetch(`${SCORING_API}/health`);
+  return res.json();
+}
+
+export async function scoreLog(log: ScoredLog): Promise<ScoreResult> {
+  const res = await fetch(`${SCORING_API}/score`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(log),
+  });
+  if (!res.ok) throw new Error("Score request failed");
+  return res.json();
+}
+
+export async function scoreBatch(logs: ScoredLog[]): Promise<{ results: ScoreResult[] }> {
+  const res = await fetch(`${SCORING_API}/score/batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ logs }),
+  });
+  if (!res.ok) throw new Error("Batch score request failed");
+  return res.json();
+}
+
+export async function lookupIP(ip: string): Promise<IPInfo | { error: string } | null> {
+  try {
+    const res = await fetch(`${SCORING_API}/threat-intel/${encodeURIComponent(ip)}`);
+    if (!res.ok) {
+      return null;
+    }
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function lookupIPFullInfo(ip: string): Promise<{
+  ip: string;
+  country?: string;
+  city?: string;
+  location?: { city?: string; country?: string; latitude?: number; longitude?: number };
+  isp?: string;
+  risk_score?: number;
+  threat_type?: string;
+  [key: string]: any;
+} | null> {
+  try {
+    const res = await fetch(`${SCORING_API}/ip-info/${encodeURIComponent(ip)}`);
+    if (!res.ok) {
+      return null;
+    }
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchIncidents(limit = 1000, skip = 0): Promise<Incident[]> {
+  const res = await fetch(`${SCORING_API}/incidents?limit=${limit}&skip=${skip}`);
+  if (!res.ok) throw new Error("Failed to fetch incidents");
+  return res.json();
+}
+
+export async function fetchIncidentsCount(): Promise<{ count: number }> {
+  const res = await fetch(`${SCORING_API}/incidents/count`);
+  if (!res.ok) throw new Error("Failed to fetch incidents count");
+  return res.json();
+}
+
+export async function fetchThreatIntel(): Promise<IPInfo[]> {
+  const res = await fetch(`${SCORING_API}/threat-intel`);
+  if (!res.ok) throw new Error("Failed to fetch threat intel");
+  return res.json();
+}

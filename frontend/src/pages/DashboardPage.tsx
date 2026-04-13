@@ -1,0 +1,226 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Shield, Clock, Activity, AlertTriangle, RefreshCw, Loader2 } from 'lucide-react';
+import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo } from '../services/api';
+import type { Incident, IPInfo } from '../services/api';
+import { StatsCharts } from '../components/StatsCharts';
+import { ThreatIntelPanel } from '../components/ThreatIntelPanel';
+import { IncidentsTable } from '../components/IncidentsTable';
+import { IncidentModal } from '../components/IncidentModal';
+import './DashboardPage.css';
+
+function deriveSeverity(riskScore: number): string {
+  if (riskScore >= 75) return 'critical';
+  if (riskScore >= 50) return 'high';
+  if (riskScore >= 30) return 'medium';
+  return 'low';
+}
+
+export default function DashboardPage() {
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [threatIntel, setThreatIntel] = useState<IPInfo[]>([]);
+  const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
+  const [selectedIPInfo, setSelectedIPInfo] = useState<IPInfo | null>(null);
+  const [currentTime, setCurrentTime] = useState(new Date());
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [threatPage, setThreatPage] = useState(1);
+  const THREAT_PAGE_SIZE = 7;
+
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    async function loadData() {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const [incidentsData, threatData, countData] = await Promise.all([
+          fetchIncidents(100000),
+          fetchThreatIntel(),
+          fetchIncidentsCount(),
+        ]);
+        setIncidents(incidentsData);
+        setThreatIntel(threatData);
+        setTotalCount(countData.count);
+      } catch (err) {
+        console.error('Failed to load data:', err);
+        setError('Failed to connect to backend. Make sure the scoring service is running on port 5001.');
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadData();
+  }, []);
+
+  const threatTotalPages = Math.ceil(threatIntel.length / THREAT_PAGE_SIZE);
+  const paginatedThreatIntel = useMemo(() => {
+    const start = (threatPage - 1) * THREAT_PAGE_SIZE;
+    return threatIntel.slice(start, start + THREAT_PAGE_SIZE);
+  }, [threatIntel, threatPage]);
+
+  const stats = useMemo(() => {
+    const total = incidents.length;
+    const critical = incidents.filter(i => i.severity === 'critical' || (i.anomaly_score ?? 0) >= 75).length;
+    const avgRisk = total > 0 ? Math.round(incidents.reduce((sum, i) => sum + (i.anomaly_score ?? 0), 0) / total) : 0;
+    const bruteForce = incidents.filter(i => i.label === 'Brute Force').length;
+    const avgPriority = total > 0 ? Math.round(incidents.reduce((sum, i) => sum + (i.priority_score ?? 0), 0) / total) : 0;
+    return { total, critical, avgRisk, bruteForce, avgPriority };
+  }, [incidents]);
+
+  const severityData = useMemo(() => {
+    const counts: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0 };
+    incidents.forEach(i => {
+      let sev = i.severity;
+      if (!sev) {
+        const score = i.anomaly_score ?? i.risk_score ?? 0;
+        sev = deriveSeverity(score);
+      }
+      if (sev && counts[sev] !== undefined) {
+        counts[sev]++;
+      } else {
+        counts.low++;
+      }
+    });
+    return Object.entries(counts).map(([name, value]) => ({ name, value }));
+  }, [incidents]);
+
+  const attackTypeData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    incidents.forEach(i => {
+      const label = i.label || 'Unknown';
+      counts[label] = (counts[label] || 0) + 1;
+    });
+    return Object.entries(counts).map(([name, value]) => ({ name, value }));
+  }, [incidents]);
+
+  const riskDistributionData = useMemo(() => {
+    const buckets = ['0-20', '21-40', '41-60', '61-80', '81-100'];
+    const counts = buckets.map(() => 0);
+    incidents.forEach(i => {
+      const idx = Math.min(4, Math.floor((i.anomaly_score ?? 0) / 20));
+      counts[idx]++;
+    });
+    return buckets.map((name, i) => ({ name, count: counts[i] }));
+  }, [incidents]);
+
+  const hourlyData = useMemo(() => {
+    const hours = Array.from({ length: 24 }, (_, i) => ({ hour: i, count: 0 }));
+    incidents.forEach(i => {
+      if (i.hour_of_day >= 0 && i.hour_of_day < 24) {
+        hours[i.hour_of_day].count++;
+      }
+    });
+    return hours;
+  }, [incidents]);
+
+  const handleIPClick = useCallback(async (ip: string, incident: Incident) => {
+    setSelectedIncident(incident);
+    setSelectedIPInfo(null);
+    
+    try {
+      const ipInfo = await lookupIPFullInfo(ip);
+      if (ipInfo && !('error' in ipInfo)) {
+        setSelectedIPInfo(ipInfo);
+      }
+    } catch (err) {
+      console.error('Failed to lookup IP:', err);
+    }
+  }, []);
+
+  const closeModal = useCallback(() => {
+    setSelectedIncident(null);
+    setSelectedIPInfo(null);
+  }, []);
+
+  return (
+    <div className="siem-dashboard">
+      <div className="gradient-canvas">
+        <div className="gradient-orb orb-1" />
+        <div className="gradient-orb orb-2" />
+        <div className="gradient-orb orb-3" />
+        <div className="gradient-orb orb-4" />
+        <div className="noise-overlay" />
+      </div>
+
+      <header className="siem-header">
+        <div className="header-brand">
+          <Shield className="brand-icon" size={28} />
+          <div className="brand-text">
+            <span className="brand-name">CYBER<span className="brand-accent">SEC</span></span>
+            <span className="brand-sub">SIEM Dashboard</span>
+          </div>
+        </div>
+        <div className="header-info">
+          <div className="info-pill">
+            <span className="pill-dot" />
+            LIVE
+          </div>
+          <div className="info-pill info-pill-dim">
+            <Clock size={12} />
+            {currentTime.toLocaleTimeString()}
+          </div>
+          <div className="info-pill info-pill-dim">
+            <Activity size={12} />
+            {stats.total} Events
+          </div>
+        </div>
+      </header>
+
+      <main className="dashboard-main">
+        {isLoading && (
+          <div className="loading-state">
+            <Loader2 className="loading-spinner" size={48} />
+            <p>Connecting to MongoDB Atlas...</p>
+          </div>
+        )}
+
+        {error && (
+          <div className="error-state">
+            <AlertTriangle size={48} />
+            <p>{error}</p>
+            <button className="retry-btn" onClick={() => window.location.reload()}>
+              <RefreshCw size={16} />
+              Retry
+            </button>
+          </div>
+        )}
+
+        {!isLoading && !error && (
+          <>
+            <StatsCharts
+              stats={stats}
+              severityData={severityData}
+              attackTypeData={attackTypeData}
+              riskDistributionData={riskDistributionData}
+              hourlyData={hourlyData}
+              totalIncidents={totalCount ?? incidents.length}
+            />
+
+            <ThreatIntelPanel
+              threatIntel={paginatedThreatIntel}
+              threatPage={threatPage}
+              threatTotalPages={threatTotalPages}
+              setThreatPage={setThreatPage}
+            />
+
+            <IncidentsTable
+              incidents={incidents}
+              onIPClick={handleIPClick}
+            />
+          </>
+        )}
+      </main>
+
+      {selectedIncident && (
+        <IncidentModal
+          incident={selectedIncident}
+          ipInfo={selectedIPInfo}
+          onClose={closeModal}
+        />
+      )}
+    </div>
+  );
+}
