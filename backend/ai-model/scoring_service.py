@@ -3,7 +3,7 @@ Real-time Scoring Service for SIEM Dashboard
 Flask API that scores new logs using the trained Isolation Forest model.
 
 Run with: python scoring_service.py
-Endpoint: POST http://localhost:5001/score
+Endpoint: POST http://localhost:5000/score
 """
 
 from flask import Flask, request, jsonify
@@ -364,5 +364,5 @@ if __name__ == '__main__':
     print("  - severity         (critical/high/medium/low)")
     print("="*50 + "\n")
     
-    app.run(host='0.0.0.0', port=5001, debug=True)
+    app.run(host='0.0.0.0', port=5000, debug=True)
 
