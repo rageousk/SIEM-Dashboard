@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useChat } from '../hooks/useChat';
+import { ArrowLeft } from 'lucide-react';
 import ChatMessage from '../components/ChatMessage';
 import ChatInput from '../components/ChatInput';
 import './AIChatPage.css';
@@ -20,6 +22,7 @@ const SUGGESTIONS: Suggestion[] = [
 ];
 
 const AIChatPage: React.FC = () => {
+  const navigate = useNavigate();
   const { messages, isLoading, sendMessage, clearMessages } = useChat();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -42,6 +45,9 @@ const AIChatPage: React.FC = () => {
       {/* Header */}
       <header className="chat-header">
         <div className="header-brand">
+          <button className="back-btn" onClick={() => navigate('/')} title="Back to Dashboard">
+            <ArrowLeft size={18} />
+          </button>
           <div className="brand-mark">
             <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
               <polygon points="14,2 26,8 26,20 14,26 2,20 2,8" stroke="#00d4ff" strokeWidth="1.5" fill="none" />

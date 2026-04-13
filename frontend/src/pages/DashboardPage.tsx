@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Shield, Clock, Activity, AlertTriangle, RefreshCw, Loader2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare } from 'lucide-react';
 import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo } from '../services/api';
 import type { Incident, IPInfo } from '../services/api';
 import { StatsCharts } from '../components/StatsCharts';
@@ -16,6 +17,7 @@ function deriveSeverity(riskScore: number): string {
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [threatIntel, setThreatIntel] = useState<IPInfo[]>([]);
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
@@ -147,13 +149,23 @@ export default function DashboardPage() {
 
       <header className="siem-header">
         <div className="header-brand">
-          <Shield className="brand-icon" size={28} />
+          <div className="brand-mark" style={{ display: 'flex', alignItems: 'center' }}>
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+              <polygon points="14,2 26,8 26,20 14,26 2,20 2,8" stroke="#00d4ff" strokeWidth="1.5" fill="none" />
+              <polygon points="14,7 21,11 21,18 14,22 7,18 7,11" stroke="#00d4ff" strokeWidth="1" fill="rgba(0,212,255,0.08)" />
+              <circle cx="14" cy="14" r="2.5" fill="#00d4ff" />
+            </svg>
+          </div>
           <div className="brand-text">
             <span className="brand-name">CYBER<span className="brand-accent">SEC</span></span>
             <span className="brand-sub">SIEM Dashboard</span>
           </div>
         </div>
         <div className="header-info">
+          <button className="chat-nav-btn" onClick={() => navigate('/chat')} title="AI Chat">
+            <MessageSquare size={16} />
+            <span>AI Assistant</span>
+          </button>
           <div className="info-pill">
             <span className="pill-dot" />
             LIVE

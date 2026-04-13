@@ -148,6 +148,11 @@
   filter: drop-shadow(0 0 8px var(--accent-dim));
 }
 
+.brand-mark {
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 8px var(--accent-dim));
+}
+
 .brand-text {
   display: flex;
   flex-direction: column;
@@ -180,6 +185,32 @@
   align-items: center;
   gap: 12px;
   margin-left: auto;
+}
+
+.chat-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 100px;
+  background: linear-gradient(135deg, rgba(123, 94, 167, 0.3), rgba(31, 111, 235, 0.3));
+  border: 1px solid rgba(123, 94, 167, 0.4);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.chat-nav-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(123, 94, 167, 0.4);
+  border-color: rgba(123, 94, 167, 0.7);
+}
+
+.chat-nav-btn svg {
+  color: #da77f2;
 }
 
 .info-pill {

@@ -214,6 +214,26 @@
   flex-shrink: 0;
 }
 
+.back-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--bg-chip);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.back-btn:hover {
+  background: rgba(0, 212, 255, 0.15);
+  border-color: var(--border-strong);
+  transform: translateX(-3px);
+}
+
 .brand-mark {
   flex-shrink: 0;
   filter: drop-shadow(0 0 8px var(--accent-dim));
