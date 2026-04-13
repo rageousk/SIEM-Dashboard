@@ -2,3 +2,5 @@ flask>=3.0.0
 pymongo>=4.0.0
 flask-smorest>=0.44.0
 marshmallow>=3.21.0,<4
+groq>=0.4.0
+python-dotenv>=1.0.0
