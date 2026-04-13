@@ -87,7 +87,7 @@ export async function healthCheck(): Promise<{ status: string; model_loaded: boo
 }
 
 export async function scoreLog(log: ScoredLog): Promise<ScoreResult> {
-  const res = await fetch(`${SCORING_API}/score`, {
+  const res = await fetch(`${SCORING_API}/api/score`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(log),
@@ -97,7 +97,7 @@ export async function scoreLog(log: ScoredLog): Promise<ScoreResult> {
 }
 
 export async function scoreBatch(logs: ScoredLog[]): Promise<{ results: ScoreResult[] }> {
-  const res = await fetch(`${SCORING_API}/score/batch`, {
+  const res = await fetch(`${SCORING_API}/api/score/batch`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ logs }),
@@ -108,7 +108,7 @@ export async function scoreBatch(logs: ScoredLog[]): Promise<{ results: ScoreRes
 
 export async function lookupIP(ip: string): Promise<IPInfo | { error: string } | null> {
   try {
-    const res = await fetch(`${SCORING_API}/threat-intel/${encodeURIComponent(ip)}`);
+    const res = await fetch(`${SCORING_API}/api/threat/${encodeURIComponent(ip)}`);
     if (!res.ok) {
       return null;
     }
@@ -129,7 +129,7 @@ export async function lookupIPFullInfo(ip: string): Promise<{
   [key: string]: any;
 } | null> {
   try {
-    const res = await fetch(`${SCORING_API}/ip-info/${encodeURIComponent(ip)}`);
+    const res = await fetch(`${SCORING_API}/api/ip-info/${encodeURIComponent(ip)}`);
     if (!res.ok) {
       return null;
     }
@@ -140,19 +140,23 @@ export async function lookupIPFullInfo(ip: string): Promise<{
 }
 
 export async function fetchIncidents(limit = 1000, skip = 0): Promise<Incident[]> {
-  const res = await fetch(`${SCORING_API}/incidents?limit=${limit}&skip=${skip}`);
+  const res = await fetch(`${SCORING_API}/api/incidents?limit=${limit}&skip=${skip}`);
   if (!res.ok) throw new Error("Failed to fetch incidents");
-  return res.json();
+  const response = await res.json();
+  // Extract incidents array from response data
+  return response.data?.incidents || response || [];
 }
 
 export async function fetchIncidentsCount(): Promise<{ count: number }> {
-  const res = await fetch(`${SCORING_API}/incidents/count`);
+  const res = await fetch(`${SCORING_API}/api/incidents/count`);
   if (!res.ok) throw new Error("Failed to fetch incidents count");
   return res.json();
 }
 
 export async function fetchThreatIntel(): Promise<IPInfo[]> {
-  const res = await fetch(`${SCORING_API}/threat-intel`);
+  const res = await fetch(`${SCORING_API}/api/threat-intel`);
   if (!res.ok) throw new Error("Failed to fetch threat intel");
-  return res.json();
+  const response = await res.json();
+  // Handle both array response and wrapped response
+  return Array.isArray(response) ? response : (response.data || response || []);
 }

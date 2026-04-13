@@ -56,8 +56,8 @@ const AIChatPage: React.FC = () => {
             </svg>
           </div>
           <div className="brand-text">
-            <span className="brand-name">SIEM<span className="brand-accent">·AI</span></span>
-            <span className="brand-sub">Conversation</span>
+            <span className="brand-name">AI<span className="brand-accent">·SIEM</span></span>
+            <span className="brand-sub">Assistant</span>
           </div>
         </div>
 
@@ -95,8 +95,9 @@ const AIChatPage: React.FC = () => {
             </div>
             <h2 className="empty-title">AI Assistant</h2>
             <p className="empty-desc">
-              Hello!<br />
-              Type a prompt to get started.
+              Welcome to the conversation page!<br />
+              Type a prompt to get an in-depth <br />
+              analysis of network logs from our AI assistant.
             </p>
             <div className="suggestions-grid">
               {SUGGESTIONS.map((s, i) => (

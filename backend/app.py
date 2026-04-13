@@ -7,6 +7,10 @@ Routes/schemas/config live under `backend/siem_app/`.
 
 import os
 import sys
+from dotenv import load_dotenv
+
+# Load environment variables from .env file BEFORE anything else
+load_dotenv()
 
 # Ensure the current directory is in the path so 'siem_app' can be imported
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))

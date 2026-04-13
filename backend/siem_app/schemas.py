@@ -45,6 +45,10 @@ class IncidentsListDataSchema(Schema):
     pagination = fields.Nested(PaginationSchema)
 
 
+class IncidentsCountSchema(Schema):
+    count = fields.Integer(metadata={"example": 42})
+
+
 class IncidentsListResponseSchema(Schema):
     success = fields.Boolean()
     data = fields.Nested(IncidentsListDataSchema)

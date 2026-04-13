@@ -157,8 +157,8 @@ export default function DashboardPage() {
             </svg>
           </div>
           <div className="brand-text">
-            <span className="brand-name">CYBER<span className="brand-accent">SEC</span></span>
-            <span className="brand-sub">SIEM Dashboard</span>
+             <span className="brand-name">AI<span className="brand-accent">·SIEM</span></span>
+            <span className="brand-sub">Dashboard</span>
           </div>
         </div>
         <div className="header-info">

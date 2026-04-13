@@ -1,368 +1,162 @@
 """
-Real-time Scoring Service for SIEM Dashboard
-Flask API that scores new logs using the trained Isolation Forest model.
+Log Generator & Testing Utility for SIEM Dashboard
+Generates synthetic network logs and tests scoring without running a Flask server.
 
-Run with: python scoring_service.py
-Endpoint: POST http://localhost:5000/score
+Usage:
+  python scoring_service.py                    # Generate 10 sample logs
+  python scoring_service.py --count 50         # Generate 50 logs
+  python scoring_service.py --test             # Test scoring on sample logs
 """
 
-from flask import Flask, request, jsonify
-from flask_cors import CORS
-import joblib
-import numpy as np
-import json
+import sys
 import os
-from dotenv import load_dotenv # type: ignore
-from pymongo import MongoClient
-from bson import ObjectId
+import json
+import random
+import argparse
+from datetime import datetime, timedelta
 
-load_dotenv()
+# Add parent directory to path for imports
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-app = Flask(__name__)
-CORS(app)
-
-# MongoDB Connection
-MONGODB_URI = os.environ.get("MONGODB_URI")
-mongo_client = None
-db = None
-
-if MONGODB_URI:
-    try:
-        mongo_client = MongoClient(MONGODB_URI)
-        db = mongo_client["siem_Dashboard"]
-        mongo_client.admin.command('ping')
-        print("Connected to MongoDB Atlas successfully!")
-    except Exception as e:
-        print(f"Could not connect to MongoDB: {e}")
-        mongo_client = None
-        db = None
-else:
-    print("MONGODB_URI not set. MongoDB features disabled.")
-
-# Load model and scaler at startup
-MODEL_PATH = os.path.join(os.path.dirname(__file__), 'model', 'isolation_forest_model.pkl')
-SCALER_PATH = os.path.join(os.path.dirname(__file__), 'model', 'feature_scaler.pkl')
-IP_DB_PATH = os.path.join(os.path.dirname(__file__), 'data', 'ip_reputation_db.json')
-
-print("Loading model, scaler, and IP database...")
-model = joblib.load(MODEL_PATH)
-scaler = joblib.load(SCALER_PATH)
-
-# Load IP reputation database for priority calculation
-with open(IP_DB_PATH, 'r') as f:
-    ip_reputation_db = json.load(f)
-print(f"Loaded successfully! ({len(ip_reputation_db)} IPs in threat intel)")
+from siem_app.scorer import score_log
 
 
-# Priority Score Weights
-PRIVILEGE_WEIGHTS = {
-    "Critical": 25,
-    "High": 18,
-    "Medium": 10,
-    "Low": 5,
-    "None": 0
-}
+# Sample data for realistic log generation
+USERS = [
+    "alice.johnson", "bob.smith", "charlie.brown", "diana.prince", "eve.wilson",
+    "frank.castle", "grace.hopper", "henry.ford", "iris.west", "james.bond"
+]
 
-ATTACK_WEIGHTS = {
-    "Beaconing": 15,
-    "Data Exfiltration": 14,
-    "Impossible Travel": 12,
-    "Brute Force": 10,
-    "Port Scan": 8,
-    "After Hours": 6,
-    "Normal": 0
-}
+ROLES = ["Admin", "Analyst", "Teller", "Manager", "Developer", "User"]
+
+PRIVILEGES = ["Critical", "High", "Medium", "Low"]
+
+DESTINATIONS = [
+    "10.0.1.5", "10.0.2.10", "185.220.101.45", "198.130.0.177",
+    "169.116.123.109", "162.125.18.133", "8.8.8.8", "1.1.1.1"
+]
+
+SOURCES = [
+    "192.168.1.100", "192.168.1.150", "192.168.1.200", "192.168.1.50",
+    "10.10.10.1", "10.20.20.5", "172.16.0.1"
+]
+
+ATTACK_TYPES = [
+    "Brute Force", "Port Scan", "Data Exfiltration", "Impossible Travel",
+    "Beaconing", "After Hours", "Normal"
+]
 
 
-def calculate_risk_score(anomaly_score):
-    """Invert anomaly_score so higher = more risky"""
-    return 100 - anomaly_score
-
-
-def calculate_priority_score(risk_score, privilege, dest_ip, label):
-    """
-    Calculate priority score (0-100) based on multiple factors.
-    Higher = more urgent, investigate first.
-    """
-    ip_info = ip_reputation_db.get(dest_ip, {})
-    ip_risk = ip_info.get('risk_score', 50)
+def generate_log(override=None):
+    """Generate a synthetic network log."""
+    base = {
+        "failed_login_count_1min": random.randint(0, 30),
+        "bytes_out_sum_10min": random.randint(0, 1000),
+        "connection_count_1min": random.randint(0, 50),
+        "travel_speed_mph": random.randint(0, 600),
+        "hour_of_day": random.randint(0, 23),
+        "is_weekend": random.choice([True, False]),
+        "user": random.choice(USERS),
+        "role": random.choice(ROLES),
+        "privilege": random.choice(PRIVILEGES),
+        "source_ip": random.choice(SOURCES),
+        "dest_ip": random.choice(DESTINATIONS),
+        "label": random.choice(ATTACK_TYPES),
+        "threat_flags": random.randint(0, 4),
+        "timestamp": (datetime.now() - timedelta(hours=random.randint(0, 24))).isoformat()
+    }
     
-    priv_weight = PRIVILEGE_WEIGHTS.get(privilege, 5)
-    attack_weight = ATTACK_WEIGHTS.get(label, 0)
+    if override:
+        base.update(override)
     
-    priority = (
-        (risk_score * 0.40) +
-        (priv_weight * 1.0) +
-        (ip_risk * 0.20) +
-        (attack_weight * 1.0)
+    return base
+
+
+def generate_logs(count=10):
+    """Generate multiple logs."""
+    return [generate_log() for _ in range(count)]
+
+
+def test_scoring(num_logs=5):
+    """
+    Test the scoring module on synthetic logs.
+    
+    This demonstrates:
+    - Log generation
+    - Score calculation
+    - Risk/severity rankings
+    """
+    print(f"\n{'='*70}")
+    print("SIEM Log Generator & Scorer Test")
+    print(f"{'='*70}\n")
+    
+    logs = generate_logs(num_logs)
+    scored = []
+    
+    for i, log in enumerate(logs, 1):
+        print(f"Log {i}:")
+        print(f"  User: {log['user']} ({log['role']}, {log['privilege']})")
+        print(f"  Attack: {log['label']}")
+        print(f"  Failed Logins: {log['failed_login_count_1min']} | "
+              f"Data Out: {log['bytes_out_sum_10min']}MB | "
+              f"Connections: {log['connection_count_1min']}")
+        
+        # Score the log
+        score = score_log(log)
+        scored.append((log, score))
+        
+        print(f"  Score Results:")
+        print(f"    - Anomaly: {score['anomaly_score']}/100 "
+              f"(pred: {'Anomaly' if score['anomaly_prediction'] == -1 else 'Normal'})")
+        print(f"    - Risk: {score['risk_score']}/100")
+        print(f"    - Priority: {score['priority_score']}/100")
+        print(f"    - Severity: {score['severity'].upper()}")
+        print()
+    
+    # Show top priority incidents
+    print(f"\n{'='*70}")
+    print("Top Priority Incidents (Investigate First):")
+    print(f"{'='*70}\n")
+    
+    sorted_by_priority = sorted(scored, key=lambda x: x[1]['priority_score'], reverse=True)
+    for rank, (log, score) in enumerate(sorted_by_priority[:3], 1):
+        print(f"{rank}. {log['user']} - {log['label']} "
+              f"[Priority: {score['priority_score']}, Severity: {score['severity']}]")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="SIEM Log Generator & Scorer",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""\
+Examples:
+  python scoring_service.py                    # Generate 10 logs
+  python scoring_service.py --count 50         # Generate 50 logs
+  python scoring_service.py --test             # Test scoring
+  python scoring_service.py --test --count 20  # Test with 20 logs
+        """
     )
+    parser.add_argument('--count', type=int, default=10, help='Number of logs to generate')
+    parser.add_argument('--test', action='store_true', help='Run scoring test mode')
+    parser.add_argument('--output', type=str, help='Save logs to JSON file')
     
-    return int(max(0, min(100, priority)))
-
-
-def calculate_severity(risk_score, threat_flags, label):
-    """
-    Calculate severity level based on risk score and threat flags.
-    Returns: critical, high, medium, low
-    """
-    if risk_score > 75 or threat_flags >= 3 or label == "Beaconing":
-        return "critical"
-    if risk_score > 50 or threat_flags >= 2:
-        return "high"
-    if risk_score > 30 or threat_flags >= 1:
-        return "medium"
-    return "low"
-
-
-@app.route('/health', methods=['GET'])
-def health():
-    """Health check endpoint"""
-    return jsonify({
-        "status": "healthy", 
-        "model_loaded": True,
-        "ip_database_size": len(ip_reputation_db)
-    })
-
-
-@app.route('/score', methods=['POST'])
-def score_log():
-    """
-    Score a single log entry with full analysis.
+    args = parser.parse_args()
     
-    Expected JSON input:
-    {
-        "failed_login_count_1min": 25,
-        "bytes_out_sum_10min": 500,
-        "connection_count_1min": 3,
-        "travel_speed_mph": 0,
-        "hour_of_day": 14,
-        "is_weekend": false,
-        "privilege": "High",
-        "dest_ip": "185.220.101.45",
-        "label": "Brute Force",
-        "threat_flags": 2
-    }
-    
-    Returns:
-    {
-        "anomaly_prediction": -1,
-        "anomaly_score": 23,
-        "anomaly_score_raw": -0.68,
-        "risk_score": 77,
-        "priority_score": 85,
-        "severity": "critical"
-    }
-    """
-    try:
-        data = request.json
+    if args.test:
+        test_scoring(args.count)
+    else:
+        logs = generate_logs(args.count)
         
-        features = np.array([[
-            data.get('failed_login_count_1min', 0),
-            data.get('bytes_out_sum_10min', 0),
-            data.get('connection_count_1min', 0),
-            data.get('travel_speed_mph', 0),
-            data.get('hour_of_day', 12),
-            1 if data.get('is_weekend', False) else 0
-        ]])
+        print(f"\nGenerated {len(logs)} sample logs:\n")
+        print(json.dumps(logs, indent=2, default=str))
         
-        scaled_features = scaler.transform(features)
-        prediction = model.predict(scaled_features)[0]
-        score_raw = model.decision_function(scaled_features)[0]
-        
-        anomaly_score = int((score_raw + 0.5) * 100)
-        anomaly_score = max(0, min(100, anomaly_score))
-        
-        risk_score = calculate_risk_score(anomaly_score)
-        
-        privilege = data.get('privilege', 'Medium')
-        dest_ip = data.get('dest_ip', '')
-        label = data.get('label', 'Normal')
-        threat_flags = data.get('threat_flags', 0)
-        
-        priority_score = calculate_priority_score(risk_score, privilege, dest_ip, label)
-        severity = calculate_severity(risk_score, threat_flags, label)
-        
-        return jsonify({
-            "anomaly_prediction": int(prediction),
-            "anomaly_score": anomaly_score,
-            "anomaly_score_raw": float(round(score_raw, 4)),
-            "risk_score": risk_score,
-            "priority_score": priority_score,
-            "severity": severity
-        })
-        
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
-
-
-@app.route('/score/batch', methods=['POST'])
-def score_batch():
-    """Score multiple logs at once."""
-    try:
-        logs = request.json.get('logs', [])
-        results = []
-        
-        for log in logs:
-            features = np.array([[
-                log.get('failed_login_count_1min', 0),
-                log.get('bytes_out_sum_10min', 0),
-                log.get('connection_count_1min', 0),
-                log.get('travel_speed_mph', 0),
-                log.get('hour_of_day', 12),
-                1 if log.get('is_weekend', False) else 0
-            ]])
-            
-            scaled = scaler.transform(features)
-            prediction = model.predict(scaled)[0]
-            score_raw = model.decision_function(scaled)[0]
-            
-            anomaly_score = int((score_raw + 0.5) * 100)
-            anomaly_score = max(0, min(100, anomaly_score))
-            risk_score = calculate_risk_score(anomaly_score)
-            
-            privilege = log.get('privilege', 'Medium')
-            dest_ip = log.get('dest_ip', '')
-            label = log.get('label', 'Normal')
-            threat_flags = log.get('threat_flags', 0)
-            
-            priority_score = calculate_priority_score(risk_score, privilege, dest_ip, label)
-            severity = calculate_severity(risk_score, threat_flags, label)
-            
-            results.append({
-                "anomaly_prediction": int(prediction),
-                "anomaly_score": anomaly_score,
-                "anomaly_score_raw": float(round(score_raw, 4)),
-                "risk_score": risk_score,
-                "priority_score": priority_score,
-                "severity": severity
-            })
-        
-        return jsonify({"results": results})
-        
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
-
-
-@app.route('/ip/<ip_address>', methods=['GET'])
-def get_ip_info(ip_address):
-    """Lookup IP in threat intel database."""
-    if ip_address in ip_reputation_db:
-        return jsonify(ip_reputation_db[ip_address])
-    return jsonify({"error": "IP not found"}), 404
-
-
-@app.route('/incidents', methods=['GET'])
-def get_incidents():
-    """Get incidents from MongoDB with pagination."""
-    if db is None:
-        return jsonify({"error": "MongoDB not connected"}), 500
-    
-    try:
-        limit = int(request.args.get('limit', 100))
-        skip = int(request.args.get('skip', 0))
-        
-        incidents = list(db.incidents.find({}, {'_id': 0}).skip(skip).limit(limit))
-        
-        for inc in incidents:
-            src_ip = inc.get('source_ip')
-            if src_ip and src_ip in ip_reputation_db:
-                ip_data = ip_reputation_db[src_ip]
-                inc['ip_country'] = ip_data.get('country')
-                inc['ip_city'] = ip_data.get('city')
-                inc['ip_location'] = ip_data.get('location')
-                inc['ip_isp'] = ip_data.get('isp')
-            
-            dst_ip = inc.get('dest_ip')
-            if dst_ip and dst_ip in ip_reputation_db:
-                ip_data = ip_reputation_db[dst_ip]
-                inc['dest_ip_country'] = ip_data.get('country')
-                inc['dest_ip_city'] = ip_data.get('city')
-        
-        return jsonify(incidents)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route('/incidents/count', methods=['GET'])
-def get_incidents_count():
-    """Get total count of incidents in MongoDB."""
-    if db is None:
-        return jsonify({"error": "MongoDB not connected"}), 500
-    
-    try:
-        count = db.incidents.count_documents({})
-        return jsonify({"count": count})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route('/threat-intel', methods=['GET'])
-def get_threat_intel():
-    """Get all threat intel IPs from local database."""
-    try:
-        return jsonify(list(ip_reputation_db.values()))
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route('/threat-intel/<ip_address>', methods=['GET'])
-def get_threat_intel_ip(ip_address):
-    """Get threat intel for specific IP."""
-    if ip_address in ip_reputation_db:
-        return jsonify(ip_reputation_db[ip_address])
-    return jsonify({"error": "IP not found in threat intel"}), 404
-
-
-@app.route('/ip-info/<ip_address>', methods=['GET'])
-def get_ip_full_info(ip_address):
-    """Get full IP info from both MongoDB incidents and local threat intel."""
-    result = {"ip": ip_address}
-    
-    if ip_address in ip_reputation_db:
-        ip_data = ip_reputation_db[ip_address]
-        result["country"] = ip_data.get("country")
-        result["country_code"] = ip_data.get("country_code")
-        result["city"] = ip_data.get("city")
-        if "location" in ip_data:
-            result["location"] = ip_data["location"]
-        result["isp"] = ip_data.get("isp")
-        result["risk_score"] = ip_data.get("risk_score")
-        result["threat_type"] = ip_data.get("threat_type")
-        result["is_tor_node"] = ip_data.get("is_tor_node")
-        result["is_vpn"] = ip_data.get("is_vpn")
-    
-    if db is not None:
-        try:
-            incident = db.incidents.find_one({"source_ip": ip_address}, {"_id": 0, "timestamp": 1, "label": 1, "severity": 1, "user": 1})
-            if incident:
-                result["last_incident"] = incident
-        except:
-            pass
-    
-    return jsonify(result)
+        if args.output:
+            with open(args.output, 'w') as f:
+                json.dump(logs, f, indent=2, default=str)
+            print(f"\n✓ Saved to {args.output}")
 
 
 if __name__ == '__main__':
-    print("\n" + "="*50)
-    print("SIEM Scoring Service")
-    print("="*50)
-    print("Endpoints:")
-    print("  GET  /health            - Health check")
-    print("  POST /score             - Score single log")
-    print("  POST /score/batch      - Score multiple logs")
-    print("  GET  /ip/<ip>          - IP threat intel lookup")
-    print("  GET  /incidents         - Get incidents (paginated)")
-    print("  GET  /incidents/count   - Get total incidents count")
-    print("  GET  /threat-intel      - Get all threat intel")
-    print("  GET  /threat-intel/<ip> - Get threat intel for IP")
-    print("  GET  /ip-info/<ip>      - Get full IP info (both sources)")
-    print("="*50)
-    print("\nScoring returns:")
-    print("  - anomaly_score    (0-100, lower = more suspicious)")
-    print("  - risk_score       (0-100, higher = more risky)")
-    print("  - priority_score   (0-100, higher = investigate first)")
-    print("  - severity         (critical/high/medium/low)")
-    print("="*50 + "\n")
-    
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    main()
+
 

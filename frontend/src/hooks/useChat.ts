@@ -1,5 +1,7 @@
 import { useState, useCallback } from 'react';
 
+const BACKEND_API = "http://localhost:5000";
+
 export interface Attachment {
   name: string;
   type: string;
@@ -37,7 +39,7 @@ export function useChat() {
       // Send JSON payload to backend
       const payload = { message: text };
 
-      const response = await fetch('/api/chat', {
+      const response = await fetch(`${BACKEND_API}/api/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

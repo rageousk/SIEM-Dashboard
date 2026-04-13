@@ -19,6 +19,36 @@ blp = Blueprint(
 )
 
 
+@blp.route("/threat-intel")
+class ThreatIntelListResource(MethodView):
+    def get(self):
+        """Get all threat intel entries from MongoDB."""
+        try:
+            db = get_db()
+            threat_intel = db["threat_intel"].find({})
+            return serialize_mongo_doc(list(threat_intel))
+        except Exception as e:
+            return {"success": False, "error": str(e)}, 500
+
+
+@blp.route("/ip-info/<string:ip>")
+class IPInfoResource(MethodView):
+    @blp.response(200)
+    @blp.response(404, ApiMessageErrorSchema)
+    @blp.response(500, ApiErrorSchema)
+    def get(self, ip):
+        """Get full IP info from threat_intel collection."""
+        try:
+            db = get_db()
+            threat = db["threat_intel"].find_one({"_id": ip})
+            if not threat:
+                return {"success": False, "message": "IP not found"}, 404
+            
+            return serialize_mongo_doc(threat)
+        except Exception as e:
+            return {"success": False, "error": str(e)}, 500
+
+
 @blp.route("/threat/<string:ip>")
 class ThreatDetailResource(MethodView):
     @blp.response(200, ThreatDocResponseSchema)

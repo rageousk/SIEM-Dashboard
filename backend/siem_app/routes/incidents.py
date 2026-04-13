@@ -14,6 +14,7 @@ from ..schemas import (
     IncidentDocResponseSchema,
     IncidentStatusUpdateResponseSchema,
     IncidentsListResponseSchema,
+    IncidentsCountSchema,
     ListIncidentsQuerySchema,
     UpdateIncidentStatusSchema,
 )
@@ -25,9 +26,6 @@ blp = Blueprint("incidents", __name__, url_prefix="/api", description="Incidents
 @blp.route("/incidents")
 class IncidentsListResource(MethodView):
     @blp.arguments(ListIncidentsQuerySchema, location="query")
-    @blp.response(200, IncidentsListResponseSchema)
-    @blp.response(400, ApiErrorSchema)
-    @blp.response(500, ApiErrorSchema)
     def get(self, query):
         """List incidents with optional filters and pagination."""
         try:
@@ -69,6 +67,30 @@ class IncidentsListResource(MethodView):
             }
         except Exception as e:
             return {"success": False, "error": str(e)}, 500
+
+
+@blp.route("/incidents/count")
+class IncidentsCountResource(MethodView):
+    @blp.doc(
+        summary="Get total incident count",
+        description="Returns the total number of incidents in the database"
+    )
+    @blp.response(200, IncidentsCountSchema)
+    def get(self):
+        """Get total count of incidents."""
+        try:
+            db = get_db()
+            count = db["incidents"].count_documents({})
+            return {"count": count}
+        except Exception as e:
+            return {"success": False, "error": str(e)}, 500
+
+
+@blp.route("/test-count")
+class TestCountResource(MethodView):
+    def get(self):
+        """Simple test endpoint that doesn't use MongoDB."""
+        return {"test": "ok", "value": 123}
 
 
 @blp.route("/incidents/<string:incident_id>")
