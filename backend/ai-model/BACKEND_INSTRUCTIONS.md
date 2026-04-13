@@ -48,7 +48,7 @@ pip install -r requirements.txt
 
 # 2. Start scoring service (keep running in separate terminal)
 python scoring_service.py
-# → Runs on http://localhost:5001
+# → Runs on http://localhost:5000
 
 # 3. Flask simulation endpoint
 #    - The Express-based simulate route was removed.
@@ -265,7 +265,7 @@ services:
   scoring-service:
     build: ./ai-model
     ports:
-      - "5001:5001"
+      - "5000:5000"
 
 volumes:
   mongo_data:

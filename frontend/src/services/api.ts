@@ -1,4 +1,4 @@
-const SCORING_API = "http://localhost:5001";
+const SCORING_API = "http://localhost:5000";
 
 export interface ScoredLog {
   failed_login_count_1min: number;

@@ -50,7 +50,7 @@ python scoring_service.py
 #    - If you still want /api/simulate-attack, add a Flask implementation in `backend/app.py`.
 
 # 4. Test it!
-# Health check: GET http://localhost:5001/health
+# Health check: GET http://localhost:5000/health
 # Simulate: POST http://localhost:3000/api/simulate-attack {"type": "brute_force"}
 ```
 

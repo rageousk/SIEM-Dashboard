@@ -49,7 +49,7 @@ export default function DashboardPage() {
         setTotalCount(countData.count);
       } catch (err) {
         console.error('Failed to load data:', err);
-        setError('Failed to connect to backend. Make sure the scoring service is running on port 5001.');
+        setError('Failed to connect to backend. Make sure the scoring service is running on port 5000.');
       } finally {
         setIsLoading(false);
       }
