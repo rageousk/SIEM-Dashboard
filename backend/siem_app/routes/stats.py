@@ -2,6 +2,10 @@ from datetime import datetime, timedelta
 
 from flask.views import MethodView
 from flask_smorest import Blueprint
+<<<<<<< HEAD
+=======
+from flask_jwt_extended import jwt_required
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
 
 from ..db import get_db
 from ..schemas import ApiErrorSchema, DashboardStatsResponseSchema
@@ -11,6 +15,10 @@ blp = Blueprint("stats", __name__, url_prefix="/api", description="Dashboard sta
 
 @blp.route("/stats/dashboard")
 class DashboardStatsResource(MethodView):
+<<<<<<< HEAD
+=======
+    @jwt_required()
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
     @blp.response(200, DashboardStatsResponseSchema)
     @blp.response(500, ApiErrorSchema)
     def get(self):

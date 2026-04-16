@@ -2,6 +2,10 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare } from 'lucide-react';
 import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo } from '../services/api';
+<<<<<<< HEAD
+=======
+import { logoutUser } from '../services/auth';
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
 import type { Incident, IPInfo } from '../services/api';
 import { StatsCharts } from '../components/StatsCharts';
 import { ThreatIntelPanel } from '../components/ThreatIntelPanel';
@@ -132,6 +136,14 @@ export default function DashboardPage() {
     }
   }, []);
 
+<<<<<<< HEAD
+=======
+  const handleLogout = useCallback(() => {
+    logoutUser();
+    navigate('/login');
+  }, [navigate]);
+
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
   const closeModal = useCallback(() => {
     setSelectedIncident(null);
     setSelectedIPInfo(null);
@@ -166,6 +178,12 @@ export default function DashboardPage() {
             <MessageSquare size={16} />
             <span>AI Assistant</span>
           </button>
+<<<<<<< HEAD
+=======
+          <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
+            <span>Sign Out</span>
+          </button>
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
           <div className="info-pill">
             <span className="pill-dot" />
             LIVE

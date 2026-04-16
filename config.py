@@ -1,2 +1,0 @@
-ELASTIC_HOST = "http://localhost:9200"
-INDEX_NAME = "siem-logs"
