@@ -1,7 +1,15 @@
+<<<<<<< HEAD
 import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useChat } from '../hooks/useChat';
 import { ArrowLeft } from 'lucide-react';
+=======
+import React, { useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useChat } from '../hooks/useChat';
+import { ArrowLeft } from 'lucide-react';
+import { logoutUser } from '../services/auth';
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
 import ChatMessage from '../components/ChatMessage';
 import ChatInput from '../components/ChatInput';
 import './AIChatPage.css';
@@ -26,6 +34,13 @@ const AIChatPage: React.FC = () => {
   const { messages, isLoading, sendMessage, clearMessages } = useChat();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+<<<<<<< HEAD
+=======
+  const handleLogout = useCallback(() => {
+    logoutUser();
+    navigate('/login');
+  }, [navigate]);
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -75,6 +90,12 @@ const AIChatPage: React.FC = () => {
               Clear Session
             </button>
           )}
+<<<<<<< HEAD
+=======
+          <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
+            Sign Out
+          </button>
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
         </div>
       </header>
 

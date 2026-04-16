@@ -2,6 +2,10 @@ from datetime import datetime
 
 from flask.views import MethodView
 from flask_smorest import Blueprint
+<<<<<<< HEAD
+=======
+from flask_jwt_extended import jwt_required
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
 from pymongo import ReturnDocument
 
 from ..db import get_db
@@ -21,6 +25,10 @@ blp = Blueprint(
 
 @blp.route("/threat-intel")
 class ThreatIntelListResource(MethodView):
+<<<<<<< HEAD
+=======
+    @jwt_required()
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
     def get(self):
         """Get all threat intel entries from MongoDB."""
         try:
@@ -33,6 +41,10 @@ class ThreatIntelListResource(MethodView):
 
 @blp.route("/ip-info/<string:ip>")
 class IPInfoResource(MethodView):
+<<<<<<< HEAD
+=======
+    @jwt_required()
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
     @blp.response(200)
     @blp.response(404, ApiMessageErrorSchema)
     @blp.response(500, ApiErrorSchema)
@@ -51,6 +63,10 @@ class IPInfoResource(MethodView):
 
 @blp.route("/threat/<string:ip>")
 class ThreatDetailResource(MethodView):
+<<<<<<< HEAD
+=======
+    @jwt_required()
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
     @blp.response(200, ThreatDocResponseSchema)
     @blp.response(404, ApiMessageErrorSchema)
     @blp.response(500, ApiErrorSchema)
@@ -69,6 +85,10 @@ class ThreatDetailResource(MethodView):
 
 @blp.route("/threat/<string:ip>/block")
 class ThreatBlockResource(MethodView):
+<<<<<<< HEAD
+=======
+    @jwt_required()
+>>>>>>> 0129c40 (Added login page with google sign in functionality)
     @blp.arguments(BlockThreatBodySchema)
     @blp.response(200, BlockThreatSuccessSchema)
     @blp.response(404, ApiMessageErrorSchema)
