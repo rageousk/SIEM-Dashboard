@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare } from 'lucide-react';
 import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo } from '../services/api';
+import { logoutUser } from '../services/auth';
 import type { Incident, IPInfo } from '../services/api';
 import { StatsCharts } from '../components/StatsCharts';
 import { ThreatIntelPanel } from '../components/ThreatIntelPanel';
@@ -132,6 +133,11 @@ export default function DashboardPage() {
     }
   }, []);
 
+  const handleLogout = useCallback(() => {
+    logoutUser();
+    navigate('/login');
+  }, [navigate]);
+
   const closeModal = useCallback(() => {
     setSelectedIncident(null);
     setSelectedIPInfo(null);
@@ -165,6 +171,9 @@ export default function DashboardPage() {
           <button className="chat-nav-btn" onClick={() => navigate('/chat')} title="AI Chat">
             <MessageSquare size={16} />
             <span>AI Assistant</span>
+          </button>
+          <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
+            <span>Sign Out</span>
           </button>
           <div className="info-pill">
             <span className="pill-dot" />

@@ -1,3 +1,5 @@
+import os
+
 def apply_openapi_config(app):
     app.config.update(
         API_TITLE="Cyberpunks SIEM API",
@@ -6,6 +8,15 @@ def apply_openapi_config(app):
         OPENAPI_URL_PREFIX="/",
         OPENAPI_SWAGGER_UI_PATH="/docs",
         OPENAPI_SWAGGER_UI_URL="https://cdn.jsdelivr.net/npm/swagger-ui-dist/",
+
+        JWT_SECRET_KEY=os.getenv('JWT_SECRET_KEY', 'change-this-secret'),
+        SECRET_KEY=os.getenv('FLASK_SECRET_KEY', 'change-this-secret'),
+        FRONTEND_URL=os.getenv('FRONTEND_URL', 'http://localhost:5173'),
+
+        OIDC_ISSUER=os.getenv('OIDC_ISSUER', ''),
+        OIDC_CLIENT_ID=os.getenv('OIDC_CLIENT_ID', ''),
+        OIDC_CLIENT_SECRET=os.getenv('OIDC_CLIENT_SECRET', ''),
+
         API_SPEC_OPTIONS={
             "info": {
                 "description": (
@@ -15,4 +26,3 @@ def apply_openapi_config(app):
             }
         },
     )
-

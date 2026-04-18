@@ -2,6 +2,7 @@ from datetime import datetime
 
 from flask.views import MethodView
 from flask_smorest import Blueprint
+from flask_jwt_extended import jwt_required
 from pymongo import ReturnDocument
 
 from ..db import get_db
@@ -21,6 +22,7 @@ blp = Blueprint(
 
 @blp.route("/threat-intel")
 class ThreatIntelListResource(MethodView):
+    @jwt_required()
     def get(self):
         """Get all threat intel entries from MongoDB."""
         try:
@@ -33,6 +35,7 @@ class ThreatIntelListResource(MethodView):
 
 @blp.route("/ip-info/<string:ip>")
 class IPInfoResource(MethodView):
+    @jwt_required()
     @blp.response(200)
     @blp.response(404, ApiMessageErrorSchema)
     @blp.response(500, ApiErrorSchema)
@@ -41,16 +44,19 @@ class IPInfoResource(MethodView):
         try:
             db = get_db()
             threat = db["threat_intel"].find_one({"_id": ip})
+
             if not threat:
                 return {"success": False, "message": "IP not found"}, 404
-            
+
             return serialize_mongo_doc(threat)
+
         except Exception as e:
             return {"success": False, "error": str(e)}, 500
 
 
 @blp.route("/threat/<string:ip>")
 class ThreatDetailResource(MethodView):
+    @jwt_required()
     @blp.response(200, ThreatDocResponseSchema)
     @blp.response(404, ApiMessageErrorSchema)
     @blp.response(500, ApiErrorSchema)
@@ -59,16 +65,22 @@ class ThreatDetailResource(MethodView):
         try:
             db = get_db()
             threat = db["threat_intel"].find_one({"_id": ip})
+
             if not threat:
                 return {"success": False, "message": "IP not found"}, 404
 
-            return {"success": True, "data": serialize_mongo_doc(threat)}
+            return {
+                "success": True,
+                "data": serialize_mongo_doc(threat),
+            }
+
         except Exception as e:
             return {"success": False, "error": str(e)}, 500
 
 
 @blp.route("/threat/<string:ip>/block")
 class ThreatBlockResource(MethodView):
+    @jwt_required()
     @blp.arguments(BlockThreatBodySchema)
     @blp.response(200, BlockThreatSuccessSchema)
     @blp.response(404, ApiMessageErrorSchema)
@@ -77,6 +89,7 @@ class ThreatBlockResource(MethodView):
         """Mark an IP as blocked in threat_intel."""
         try:
             db = get_db()
+
             update = {
                 "status": "Blocked",
                 "blocked_at": datetime.utcnow(),
@@ -98,6 +111,6 @@ class ThreatBlockResource(MethodView):
                 "message": "IP blocked successfully",
                 "data": serialize_mongo_doc(result),
             }
+
         except Exception as e:
             return {"success": False, "error": str(e)}, 500
-
