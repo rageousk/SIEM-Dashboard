@@ -120,7 +120,6 @@ export default function LoginPage() {
               type="email"
               id="email"
               value={email}
-              placeholder='DOES NOT WORK YET'
               onChange={(e) => setEmail(e.target.value)}
               disabled={loading}
               required
@@ -162,7 +161,7 @@ export default function LoginPage() {
             disabled={loading}
           >
             <MicrosoftIcon />
-            Microsoft (WIP)
+            Microsoft
           </button>
         </div>
       </div>
