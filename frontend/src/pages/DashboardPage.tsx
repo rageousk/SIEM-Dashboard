@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare, X, Check, Sun, Moon } from 'lucide-react';
+import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare, Sun, Moon } from 'lucide-react';
 import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee } from '../services/api';
 import { logoutUser } from '../services/auth';
 import type { Incident, IPInfo } from '../services/api';
@@ -15,7 +15,13 @@ export default function DashboardPage() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return (localStorage.getItem('theme') as 'light' | 'dark') || 'dark';
   });
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('theme', theme);
+  }, [theme]);
+  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   const [threatIntel, setThreatIntel] = useState<IPInfo[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
   const [selectedIPInfo, setSelectedIPInfo] = useState<IPInfo | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -27,57 +33,7 @@ export default function DashboardPage() {
   const [dateFilter, setDateFilter] = useState('');
   const [timeRangeStart, setTimeRangeStart] = useState('');
   const [timeRangeEnd, setTimeRangeEnd] = useState('');
-  const [customDateStart, setCustomDateStart] = useState('');
-  const [customDateEnd, setCustomDateEnd] = useState('');
   const THREAT_PAGE_SIZE = 7;
-
-  const getTimeFilterParams = () => {
-    if (timeFilter === 'all') return {};
-    
-    const now = new Date();
-    let startDate = new Date();
-    
-    switch (timeFilter) {
-      case '30m':
-        startDate = new Date(now.getTime() - 30 * 60 * 1000);
-        break;
-      case '1h':
-        startDate = new Date(now.getTime() - 60 * 60 * 1000);
-        break;
-      case '4h':
-        startDate = new Date(now.getTime() - 4 * 60 * 60 * 1000);
-        break;
-      case '24h':
-        startDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-        break;
-      case '48h':
-        startDate = new Date(now.getTime() - 48 * 60 * 60 * 1000);
-        break;
-      case '72h':
-        startDate = new Date(now.getTime() - 72 * 60 * 60 * 1000);
-        break;
-      case '7d':
-        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case '14d':
-        startDate = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-        break;
-      case '30d':
-        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-        break;
-      default:
-        return {};
-    }
-    
-    return { start_date: startDate.toISOString() };
-  };
-
-  const getDateFilter = () => dateFilter;
-  
-  const getTimeRangeFilter = () => {
-    if (!timeRangeStart || !timeRangeEnd) return {};
-    return { time_start: timeRangeStart, time_end: timeRangeEnd };
-  };
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -106,6 +62,13 @@ export default function DashboardPage() {
     }
     loadData();
   }, []);
+
+  const deriveSeverity = (score: number): string => {
+    if (score >= 75) return 'critical';
+    if (score >= 50) return 'high';
+    if (score >= 25) return 'medium';
+    return 'low';
+  };
 
   const threatTotalPages = Math.ceil(threatIntel.length / THREAT_PAGE_SIZE);
   const paginatedThreatIntel = useMemo(() => {
@@ -284,10 +247,14 @@ export default function DashboardPage() {
             className="time-input"
             placeholder="End"
           />
-          <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
-            <span>Sign Out</span>
-          </button>
-          <div className="info-pill">
+           <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
+             <span>Sign Out</span>
+           </button>
+           <button className="theme-toggle-btn" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+             <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+           </button>
+           <div className="info-pill">
             <span className="pill-dot" />
             LIVE
           </div>

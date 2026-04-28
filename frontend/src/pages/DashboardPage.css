@@ -39,6 +39,39 @@
   --shadow-glow: 0 0 20px var(--accent-glow);
 }
 
+[data-theme="light"] {
+  --bg-base: #f8fafc;
+  --bg-panel: rgba(255, 255, 255, 0.85);
+  --bg-panel-hover: rgba(255, 255, 255, 0.95);
+  --bg-input: rgba(241, 245, 249, 0.9);
+  --bg-card: rgba(255, 255, 255, 0.7);
+  --bg-chip: rgba(0, 212, 255, 0.08);
+
+  --text-primary: #1e293b;
+  --text-secondary: #64748b;
+  --text-muted: #94a3b8;
+  --text-accent: #0284c7;
+
+  --border: rgba(0, 212, 255, 0.15);
+  --border-strong: rgba(0, 212, 255, 0.3);
+
+  --accent: #0284c7;
+  --accent-dim: rgba(2, 132, 199, 0.4);
+  --accent-glow: rgba(2, 132, 199, 0.1);
+  --accent-2: #7c3aed;
+  --accent-3: #2563eb;
+
+  --danger: #dc2626;
+  --danger-dim: rgba(220, 38, 38, 0.12);
+  --warning: #f59e0b;
+  --success: #10b981;
+
+  --shadow-panel: 0 4px 16px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--border);
+  --shadow-glow: 0 0 20px var(--accent-glow);
+
+  color-scheme: light;
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -213,23 +246,23 @@
 .date-input {
   padding: 6px 10px;
   border-radius: 8px;
-  background: #1a1f2e;
-  border: 1px solid rgba(0, 212, 255, 0.2);
-  color: #e2e8f0;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 11px;
-  color-scheme: dark;
+  color-scheme: var(--color-scheme, dark);
 }
 
 .time-input {
   padding: 6px 10px;
   border-radius: 8px;
-  background: #1a1f2e;
-  border: 1px solid rgba(0, 212, 255, 0.2);
-  color: #e2e8f0;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 11px;
-  color-scheme: dark;
+  color-scheme: var(--color-scheme, dark);
 }
 
 .time-range-label {
@@ -261,6 +294,32 @@
 
 .chat-nav-btn svg {
   color: #da77f2;
+}
+
+.theme-toggle-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 100px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.theme-toggle-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-panel);
+  border-color: var(--border-strong);
+}
+
+.theme-toggle-btn svg {
+  color: var(--accent);
 }
 
 .info-pill {

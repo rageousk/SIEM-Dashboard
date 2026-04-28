@@ -112,15 +112,17 @@ const getLocationSortValue = (inc: Incident) => {
     };
 
     result.sort((a, b) => {
-      let aVal: string | number | undefined;
-      let bVal: string | number | undefined;
+      let aVal: string | number | boolean | undefined;
+      let bVal: string | number | boolean | undefined;
       
       if (sortField === 'ip_country') {
         aVal = getLocationSortValue(a);
         bVal = getLocationSortValue(b);
       } else {
-        aVal = a[sortField];
-        bVal = b[sortField];
+        const rawA = a[sortField];
+        const rawB = b[sortField];
+        aVal = typeof rawA === 'object' ? JSON.stringify(rawA) : rawA;
+        bVal = typeof rawB === 'object' ? JSON.stringify(rawB) : rawB;
       }
       
       if (aVal === undefined || aVal === null || aVal === '') aVal = '';
