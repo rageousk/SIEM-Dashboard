@@ -39,12 +39,26 @@ export function IncidentModal({ incident, ipInfo, onClose }: IncidentModalProps)
         </div>
         <div className="modal-body">
           <div className="modal-section">
-            <h3>Basic Information</h3>
+            <h3>Incident Information</h3>
             <div className="detail-grid">
+              <div className="detail-item">
+                <label>Incident ID</label>
+                <span className="detail-value mono">{incident.incident_id || 'N/A'}</span>
+              </div>
+              <div className="detail-item">
+                <label>Date & Time</label>
+                <span className="detail-value">{incident.timestamp ? new Date(incident.timestamp).toLocaleString() : 'N/A'}</span>
+              </div>
               <div className="detail-item">
                 <label>Severity</label>
                 <span className={`severity-badge severity-${severity}`}>
                   {severity}
+                </span>
+              </div>
+              <div className="detail-item">
+                <label>Status</label>
+                <span className={`status-badge status-${incident.status || 'new'}`}>
+                  {incident.status || 'new'}
                 </span>
               </div>
               <div className="detail-item">
@@ -56,6 +70,10 @@ export function IncidentModal({ incident, ipInfo, onClose }: IncidentModalProps)
                 <span className="detail-value">{incident.anomaly_score ?? 'N/A'}</span>
               </div>
               <div className="detail-item">
+                <label>Assigned To</label>
+                <span className="detail-value">{incident.assigned_to || 'Unassigned'}</span>
+              </div>
+              <div className="detail-item">
                 <label>Attack Type</label>
                 <span className="attack-badge">{incident.label || 'Unknown'}</span>
               </div>
@@ -63,16 +81,14 @@ export function IncidentModal({ incident, ipInfo, onClose }: IncidentModalProps)
                 <label>Source IP</label>
                 <span className="detail-value mono">{incident.source_ip || 'N/A'}</span>
               </div>
-              {ipInfo && (
-                <div className="detail-item">
-                  <label>Source Location</label>
-                  <span className="detail-value">
-                    {ipInfo.city || ipInfo.location?.city || 'N/A'}
-                    {(ipInfo.city || ipInfo.location?.city) && (ipInfo.country || ipInfo.location?.country) ? ', ' : ''}
-                    {ipInfo.country || ipInfo.location?.country || ''}
-                  </span>
-                </div>
-              )}
+              <div className="detail-item">
+                <label>Location</label>
+                <span className="detail-value">
+                  {incident.ip_location?.city || incident.ip_city || 'N/A'}
+                  {(incident.ip_location?.city || incident.ip_city) && (incident.ip_location?.country || incident.ip_country) ? ', ' : ''}
+                  {incident.ip_location?.country || incident.ip_country || ''}
+                </span>
+              </div>
               <div className="detail-item">
                 <label>Role</label>
                 <span className="detail-value">{incident.role || 'N/A'}</span>

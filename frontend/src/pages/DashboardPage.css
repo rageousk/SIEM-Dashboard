@@ -186,6 +186,55 @@
   align-items: center;
   gap: 12px;
   margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.time-filter-select {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--bg-chip);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.time-filter-select:hover {
+  border-color: var(--border-strong);
+}
+
+.custom-date-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.date-input {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #1a1f2e;
+  border: 1px solid rgba(0, 212, 255, 0.2);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color-scheme: dark;
+}
+
+.time-input {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #1a1f2e;
+  border: 1px solid rgba(0, 212, 255, 0.2);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color-scheme: dark;
+}
+
+.time-range-label {
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 .chat-nav-btn {
@@ -800,6 +849,89 @@
 .severity-low {
   background: rgba(6, 214, 160, 0.15);
   color: var(--success);
+}
+
+.datetime-cell {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.incident-id-cell {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.status-select {
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  border: none;
+  cursor: pointer;
+  background: #1a1f2e;
+  color: #e2e8f0;
+}
+
+.status-new {
+  background: rgba(0, 212, 255, 0.2);
+  color: #00d4ff;
+}
+
+.status-active {
+  background: rgba(255, 140, 66, 0.2);
+  color: #ff8c42;
+}
+
+.status-resolved {
+  background: rgba(6, 214, 160, 0.2);
+  color: #06d6a0;
+}
+
+.status-closed {
+  background: rgba(127, 142, 163, 0.2);
+  color: #7f8ea3;
+}
+
+.assignee-select {
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: #1a1f2e;
+  border: 1px solid rgba(0, 212, 255, 0.2);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.status-badge.status-new {
+  background: rgba(0, 212, 255, 0.2);
+  color: #00d4ff;
+}
+
+.status-badge.status-active {
+  background: rgba(255, 140, 66, 0.2);
+  color: #ff8c42;
+}
+
+.status-badge.status-resolved {
+  background: rgba(6, 214, 160, 0.2);
+  color: #06d6a0;
+}
+
+.status-badge.status-closed {
+  background: rgba(127, 142, 163, 0.2);
+  color: #7f8ea3;
 }
 
 .priority-badge {

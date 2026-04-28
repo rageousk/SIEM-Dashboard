@@ -59,6 +59,7 @@ export interface IPInfo {
 
 export interface Incident {
   _id?: string;
+  incident_id?: string;
   timestamp?: string;
   source_ip: string;
   dest_ip: string;
@@ -83,6 +84,8 @@ export interface Incident {
   flag_after_hours: number;
   threat_flags: number;
   severity?: string;
+  status?: 'new' | 'active' | 'resolved' | 'closed';
+  assigned_to?: string;
   ip_country?: string;
   ip_city?: string;
   ip_location?: { city?: string; country?: string; latitude?: number; longitude?: number };
@@ -169,4 +172,26 @@ export async function fetchThreatIntel(): Promise<IPInfo[]> {
   const response = await res.json();
   // Handle both array response and wrapped response
   return Array.isArray(response) ? response : (response.data || response || []);
+}
+
+export async function updateIncidentStatus(incidentId: string, status: string, assignedTo?: string): Promise<void> {
+  const body: Record<string, string> = { status };
+  if (assignedTo !== undefined) {
+    body.assigned_to = assignedTo;
+  }
+  const res = await fetchWithAuth(`${SCORING_API}/api/incidents/${incidentId}/status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const error = await res.json();
+    console.error('Status update error:', error);
+    throw new Error(error.error || error.message || "Failed to update incident");
+  }
+}
+
+export async function updateIncidentAssignee(incidentId: string, assignedTo: string): Promise<void> {
+  // Use status endpoint which also supports assigned_to
+  await updateIncidentStatus(incidentId, '', assignedTo);
 }
