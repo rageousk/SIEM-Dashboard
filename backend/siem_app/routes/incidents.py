@@ -19,8 +19,38 @@ from ..schemas import (
     UpdateIncidentStatusSchema,
 )
 from ..serialize import serialize_mongo_doc, serialize_mongo_value
+import os
+import json
 
 blp = Blueprint("incidents", __name__, url_prefix="/api", description="Incidents APIs")
+IP_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "ai-model", "data", "ip_reputation_db.json")
+try:
+    with open(IP_DB_PATH, 'r') as f:
+        ip_reputation_db = json.load(f)
+except:
+    ip_reputation_db = {}
+
+def enrich_incident_with_ip_data(incident, index_offset=0):
+    """Add IP location data to an incident."""
+    src_ip = incident.get('source_ip')
+    if src_ip and src_ip in ip_reputation_db:
+        ip_data = ip_reputation_db[src_ip]
+        incident['ip_country'] = ip_data.get('country')
+        incident['ip_city'] = ip_data.get('city')
+        incident['ip_location'] = ip_data.get('location')
+        incident['ip_isp'] = ip_data.get('isp')
+    
+    dst_ip = incident.get('dest_ip')
+    if dst_ip and dst_ip in ip_reputation_db:
+        ip_data = ip_reputation_db[dst_ip]
+        incident['dest_ip_country'] = ip_data.get('country')
+        incident['dest_ip_city'] = ip_data.get('city')
+    
+    # Generate 5-digit sequential incident_id based on database offset
+    if not incident.get('incident_id'):
+        incident['incident_id'] = str(index_offset + 1).zfill(5)
+    
+    return incident
 
 
 @blp.route("/incidents")
@@ -51,6 +81,9 @@ class IncidentsListResource(MethodView):
             incidents = list(
                 collection.find(q).skip((page_i - 1) * limit_i).limit(limit_i)
             )
+            # Enrich with IP location data and sequential IDs
+            start_offset = (page_i - 1) * limit_i
+            incidents = [enrich_incident_with_ip_data(inc, start_offset + idx) for idx, inc in enumerate(incidents)]
             total = collection.count_documents(q)
 
             return {
