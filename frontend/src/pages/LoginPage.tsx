@@ -106,8 +106,33 @@ export default function LoginPage() {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
+    // USB symbol-like junctions: each has a main point with 3 branching lines (like USB trident)
+    interface USBJunction {
+      x: number;
+      y: number;
+      branches: { angle: number; length: number; pulseOffset: number }[];
+      pulseSpeed: number;
+      time: number;
+    }
+
+    const junctions: USBJunction[] = [];
+    for (let i = 0; i < 15; i++) {
+      junctions.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        branches: [
+          { angle: -Math.PI / 2, length: 30 + Math.random() * 40, pulseOffset: Math.random() * Math.PI * 2 }, // up
+          { angle: -Math.PI / 4, length: 25 + Math.random() * 35, pulseOffset: Math.random() * Math.PI * 2 }, // up-right
+          { angle: -3 * Math.PI / 4, length: 25 + Math.random() * 35, pulseOffset: Math.random() * Math.PI * 2 }, // up-left
+        ],
+        pulseSpeed: 0.02 + Math.random() * 0.03,
+        time: Math.random() * 100,
+      });
+    }
+
+    // Floating electric particles
     const particles: { x: number; y: number; speed: number; size: number; opacity: number }[] = [];
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 50; i++) {
       particles.push({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
@@ -117,25 +142,14 @@ export default function LoginPage() {
       });
     }
 
-    const lines: { x1: number; y1: number; x2: number; y2: number; opacity: number }[] = [];
-    for (let i = 0; i < 30; i++) {
-      lines.push({
-        x1: Math.random() * canvas.width,
-        y1: Math.random() * canvas.height,
-        x2: Math.random() * canvas.width,
-        y2: Math.random() * canvas.height,
-        opacity: 0.05 + Math.random() * 0.1,
-      });
-    }
-
     const animate = () => {
       if (!ctx || !canvas) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Draw grid lines
-      ctx.strokeStyle = 'rgba(0, 212, 255, 0.05)';
+      // Draw faint grid
+      ctx.strokeStyle = 'rgba(0, 212, 255, 0.03)';
       ctx.lineWidth = 1;
-      const gridSize = 50;
+      const gridSize = 60;
       for (let x = 0; x < canvas.width; x += gridSize) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -149,6 +163,72 @@ export default function LoginPage() {
         ctx.stroke();
       }
 
+      // Draw USB symbol junctions with electric pulse
+      junctions.forEach(j => {
+        j.time += j.pulseSpeed;
+
+        j.branches.forEach((branch, idx) => {
+          const endX = j.x + Math.cos(branch.angle) * branch.length;
+          const endY = j.y + Math.sin(branch.angle) * branch.length;
+
+          // Create electric pulse effect along the branch
+          const pulsePosition = ((j.time + branch.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
+          const pulseX = j.x + (endX - j.x) * pulsePosition;
+          const pulseY = j.y + (endY - j.y) * pulsePosition;
+
+          // Draw the branch line
+          const gradient = ctx.createLinearGradient(j.x, j.y, endX, endY);
+          const baseOpacity = 0.15 + 0.1 * Math.sin(j.time + branch.pulseOffset);
+          gradient.addColorStop(0, `rgba(0, 150, 255, ${baseOpacity})`);
+          gradient.addColorStop(0.5, `rgba(0, 212, 255, ${baseOpacity + 0.1})`);
+          gradient.addColorStop(1, `rgba(0, 150, 255, ${baseOpacity})`);
+
+          ctx.strokeStyle = gradient;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(j.x, j.y);
+          ctx.lineTo(endX, endY);
+          ctx.stroke();
+
+          // Draw electric pulse (bright point moving along branch)
+          const pulseGlow = 0.5 + 0.5 * Math.sin(j.time * 3 + branch.pulseOffset);
+          ctx.shadowBlur = 15 * pulseGlow;
+          ctx.shadowColor = 'rgba(0, 212, 255, 0.8)';
+          ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow})`;
+          ctx.beginPath();
+          ctx.arc(pulseX, pulseY, 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          // Add electric sparks at branch endpoints
+          if (idx === 0) {
+            ctx.strokeStyle = `rgba(0, 212, 255, ${0.3 + 0.2 * Math.sin(j.time * 2)})`;
+            ctx.lineWidth = 1;
+            for (let s = 0; s < 3; s++) {
+              const sparkAngle = branch.angle + (Math.random() - 0.5) * 0.8;
+              const sparkLen = 5 + Math.random() * 10;
+              ctx.beginPath();
+              ctx.moveTo(endX, endY);
+              ctx.lineTo(
+                endX + Math.cos(sparkAngle) * sparkLen,
+                endY + Math.sin(sparkAngle) * sparkLen
+              );
+              ctx.stroke();
+            }
+          }
+        });
+
+        // Draw junction point (circle at branch origin)
+        const junctionPulse = 0.5 + 0.5 * Math.sin(j.time);
+        ctx.shadowBlur = 20 * junctionPulse;
+        ctx.shadowColor = 'rgba(0, 212, 255, 0.6)';
+        ctx.fillStyle = `rgba(0, 212, 255, ${0.4 + 0.3 * junctionPulse})`;
+        ctx.beginPath();
+        ctx.arc(j.x, j.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      });
+
       // Draw moving particles
       particles.forEach(p => {
         ctx.fillStyle = `rgba(0, 212, 255, ${p.opacity})`;
@@ -160,16 +240,6 @@ export default function LoginPage() {
           p.y = 0;
           p.x = Math.random() * canvas.width;
         }
-      });
-
-      // Draw connecting lines
-      lines.forEach(l => {
-        ctx.strokeStyle = `rgba(0, 212, 255, ${l.opacity})`;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(l.x1, l.y1);
-        ctx.lineTo(l.x2, l.y2);
-        ctx.stroke();
       });
 
       requestAnimationFrame(animate);
