@@ -218,111 +218,78 @@ export default function LoginPage() {
         ctx.stroke();
       }
 
-      // Draw horizontal circuit traces from edges toward center
+      // Draw horizontal circuit traces from edges toward center (individual glow fade in/out)
       traces.forEach(t => {
         t.time += t.pulseSpeed;
-        const pulsePos = ((t.time + t.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
+        // Each line fades in and out individually
+        const fadeOpacity = 0.15 + 0.25 * (0.5 + 0.5 * Math.sin(t.time + t.pulseOffset));
 
-        // Draw main horizontal trace
-        const gradient = ctx.createLinearGradient(t.startX, t.y, t.endX, t.y);
-        const baseOpacity = 0.15 + 0.1 * Math.sin(t.time);
-        gradient.addColorStop(0, `rgba(0, 150, 255, ${baseOpacity * 0.3})`);
-        gradient.addColorStop(0.5, `rgba(0, 212, 255, ${baseOpacity})`);
-        gradient.addColorStop(1, `rgba(0, 150, 255, ${baseOpacity * 0.5})`);
-
-        ctx.strokeStyle = gradient;
-        ctx.lineWidth = 2;
+        // Draw main horizontal trace with individual glow
+        ctx.strokeStyle = `rgba(0, 180, 255, ${fadeOpacity})`;
+        ctx.lineWidth = 3;
+        ctx.shadowBlur = 10 * (fadeOpacity / 0.4); // Glow intensity follows opacity
+        ctx.shadowColor = `rgba(0, 212, 255, ${fadeOpacity})`;
         ctx.beginPath();
         ctx.moveTo(t.startX, t.y);
         ctx.lineTo(t.endX, t.y);
         ctx.stroke();
-
-        // Draw pulse moving along trace
-        const pulseX = t.startX + (t.endX - t.startX) * pulsePos;
-        const pulseGlow = 0.6 + 0.4 * Math.sin(t.time * 3 + t.pulseOffset);
-        ctx.shadowBlur = 12 * pulseGlow;
-        ctx.shadowColor = 'rgba(0, 212, 255, 0.9)';
-        ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow})`;
-        ctx.beginPath();
-        ctx.arc(pulseX, t.y, 2.5, 0, Math.PI * 2);
-        ctx.fill();
         ctx.shadowBlur = 0;
 
-        // Draw vertical branch if present
+        // Draw vertical branch if present (also with individual glow)
         if (t.hasVertical) {
-          const vGradient = ctx.createLinearGradient(t.verticalX, t.verticalStart, t.verticalX, t.verticalEnd);
-          vGradient.addColorStop(0, `rgba(0, 150, 255, ${baseOpacity * 0.5})`);
-          vGradient.addColorStop(1, `rgba(0, 212, 255, ${baseOpacity * 0.8})`);
-
-          ctx.strokeStyle = vGradient;
-          ctx.lineWidth = 1.5;
+          const vFadeOpacity = 0.12 + 0.2 * (0.5 + 0.5 * Math.sin(t.time * 0.8 + t.pulseOffset + 1));
+          ctx.strokeStyle = `rgba(0, 180, 255, ${vFadeOpacity})`;
+          ctx.lineWidth = 2.5;
+          ctx.shadowBlur = 8 * (vFadeOpacity / 0.32);
+          ctx.shadowColor = `rgba(0, 212, 255, ${vFadeOpacity})`;
           ctx.beginPath();
           ctx.moveTo(t.verticalX, t.verticalStart);
           ctx.lineTo(t.verticalX, t.verticalEnd);
           ctx.stroke();
-
-          // Vertical pulse
-          const vPulsePos = ((t.time * 0.7 + t.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
-          const vPulseY = t.verticalStart + (t.verticalEnd - t.verticalStart) * vPulsePos;
-          ctx.shadowBlur = 8;
-          ctx.shadowColor = 'rgba(0, 212, 255, 0.7)';
-          ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow * 0.8})`;
-          ctx.beginPath();
-          ctx.arc(t.verticalX, vPulseY, 1.5, 0, Math.PI * 2);
-          ctx.fill();
           ctx.shadowBlur = 0;
         }
       });
 
-      // Draw vertical connecting traces
+      // Draw vertical connecting traces (individual glow fade in/out)
       verticalTraces.forEach(v => {
         v.time += v.pulseSpeed;
-        const baseOpacity = 0.12 + 0.08 * Math.sin(v.time);
+        const fadeOpacity = 0.12 + 0.2 * (0.5 + 0.5 * Math.sin(v.time + v.pulseOffset));
 
-        ctx.strokeStyle = `rgba(0, 180, 255, ${baseOpacity})`;
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = `rgba(0, 180, 255, ${fadeOpacity})`;
+        ctx.lineWidth = 2.5;
+        ctx.shadowBlur = 8 * (fadeOpacity / 0.32);
+        ctx.shadowColor = `rgba(0, 212, 255, ${fadeOpacity})`;
         ctx.beginPath();
         ctx.moveTo(v.x, v.startY);
         ctx.lineTo(v.x, v.endY);
         ctx.stroke();
-
-        // Pulse moving vertically
-        const pulsePos = ((v.time + v.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
-        const pulseY = v.startY + (v.endY - v.startY) * pulsePos;
-        const pulseGlow = 0.5 + 0.5 * Math.sin(v.time * 2 + v.pulseOffset);
-        ctx.shadowBlur = 10 * pulseGlow;
-        ctx.shadowColor = 'rgba(0, 212, 255, 0.8)';
-        ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow})`;
-        ctx.beginPath();
-        ctx.arc(v.x, pulseY, 2, 0, Math.PI * 2);
-        ctx.fill();
         ctx.shadowBlur = 0;
       });
 
-      // Draw circuit nodes (junction points)
+      // Draw circuit nodes (junction points) - individual glow fade in/out
       nodes.forEach(n => {
         n.time += n.pulseSpeed;
-        const nodePulse = 0.4 + 0.6 * Math.sin(n.time);
+        const nodeGlow = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(n.time));
 
-        // Outer glow
-        ctx.shadowBlur = 15 * nodePulse;
-        ctx.shadowColor = 'rgba(0, 212, 255, 0.5)';
-        ctx.fillStyle = `rgba(0, 212, 255, ${0.3 + 0.2 * nodePulse})`;
+        // Outer glow (individual fade)
+        ctx.shadowBlur = 15 * nodeGlow;
+        ctx.shadowColor = `rgba(0, 212, 255, ${0.4 * nodeGlow})`;
+        ctx.fillStyle = `rgba(0, 212, 255, ${0.25 * nodeGlow})`;
         ctx.beginPath();
-        ctx.arc(n.x, n.y, n.radius + 2, 0, Math.PI * 2);
+        ctx.arc(n.x, n.y, n.radius + 3, 0, Math.PI * 2);
         ctx.fill();
 
-        // Inner circle
+        // Inner circle (bright with individual fade)
         ctx.shadowBlur = 0;
-        ctx.fillStyle = `rgba(200, 240, 255, ${0.6 + 0.3 * nodePulse})`;
+        ctx.fillStyle = `rgba(200, 240, 255, ${0.6 * nodeGlow})`;
         ctx.beginPath();
         ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
         ctx.fill();
 
-        // Draw small connecting stubs (like circuit pads)
-        ctx.strokeStyle = `rgba(0, 212, 255, ${0.3 + 0.2 * nodePulse})`;
-        ctx.lineWidth = 1.5;
-        const stubLen = 8;
+        // Draw connecting stubs (with individual glow)
+        ctx.strokeStyle = `rgba(0, 212, 255, ${0.4 * nodeGlow})`;
+        ctx.lineWidth = 2.5;
+        const stubLen = 10;
         // Right stub
         ctx.beginPath();
         ctx.moveTo(n.x + n.radius, n.y);
@@ -332,6 +299,16 @@ export default function LoginPage() {
         ctx.beginPath();
         ctx.moveTo(n.x - n.radius, n.y);
         ctx.lineTo(n.x - n.radius - stubLen, n.y);
+        ctx.stroke();
+        // Top stub
+        ctx.beginPath();
+        ctx.moveTo(n.x, n.y - n.radius);
+        ctx.lineTo(n.x, n.y - n.radius - stubLen);
+        ctx.stroke();
+        // Bottom stub
+        ctx.beginPath();
+        ctx.moveTo(n.x, n.y + n.radius);
+        ctx.lineTo(n.x, n.y + n.radius + stubLen);
         ctx.stroke();
       });
 
