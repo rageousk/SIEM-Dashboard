@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Navigate,
   useLocation,
@@ -95,8 +95,98 @@ export default function LoginPage() {
     window.location.href = 'http://localhost:5000/auth/microsoft';
   };
 
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const drawCyberAnimation = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const particles: { x: number; y: number; speed: number; size: number; opacity: number }[] = [];
+    for (let i = 0; i < 80; i++) {
+      particles.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        speed: 0.3 + Math.random() * 0.7,
+        size: 1 + Math.random() * 2,
+        opacity: 0.1 + Math.random() * 0.4,
+      });
+    }
+
+    const lines: { x1: number; y1: number; x2: number; y2: number; opacity: number }[] = [];
+    for (let i = 0; i < 30; i++) {
+      lines.push({
+        x1: Math.random() * canvas.width,
+        y1: Math.random() * canvas.height,
+        x2: Math.random() * canvas.width,
+        y2: Math.random() * canvas.height,
+        opacity: 0.05 + Math.random() * 0.1,
+      });
+    }
+
+    const animate = () => {
+      if (!ctx || !canvas) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw grid lines
+      ctx.strokeStyle = 'rgba(0, 212, 255, 0.05)';
+      ctx.lineWidth = 1;
+      const gridSize = 50;
+      for (let x = 0; x < canvas.width; x += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // Draw moving particles
+      particles.forEach(p => {
+        ctx.fillStyle = `rgba(0, 212, 255, ${p.opacity})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        p.y += p.speed;
+        if (p.y > canvas.height) {
+          p.y = 0;
+          p.x = Math.random() * canvas.width;
+        }
+      });
+
+      // Draw connecting lines
+      lines.forEach(l => {
+        ctx.strokeStyle = `rgba(0, 212, 255, ${l.opacity})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(l.x1, l.y1);
+        ctx.lineTo(l.x2, l.y2);
+        ctx.stroke();
+      });
+
+      requestAnimationFrame(animate);
+    };
+    animate();
+  }, []);
+
+  useEffect(() => {
+    drawCyberAnimation();
+    const handleResize = () => drawCyberAnimation();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [drawCyberAnimation]);
+
   return (
     <div className="login-page">
+      <canvas ref={canvasRef} className="cyber-canvas" />
       <div className="login-panel">
         <div className="login-brand">
           <span>AI</span>
@@ -107,7 +197,7 @@ export default function LoginPage() {
           SIEM Dashboard Login
         </h1>
 
-        <p style={{ textAlign: 'center' }}>
+        <p style={{ textAlign: 'center'}}>
           Please enter your email address to sign in
         </p>
 

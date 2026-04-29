@@ -40,17 +40,17 @@
 }
 
 [data-theme="light"] {
-  --bg-base: #f8fafc;
-  --bg-panel: rgba(255, 255, 255, 0.85);
-  --bg-panel-hover: rgba(255, 255, 255, 0.95);
-  --bg-input: rgba(241, 245, 249, 0.9);
-  --bg-card: rgba(255, 255, 255, 0.7);
+  --bg-base: #007bf7;
+  --bg-panel: rgba(231, 9, 9, 0.85);
+  --bg-panel-hover: rgba(255, 0, 0, 0.95);
+  --bg-input: rgba(255, 0, 0, 0.9);
+  --bg-card: rgb(255, 255, 255);
   --bg-chip: rgba(0, 212, 255, 0.08);
 
-  --text-primary: #1e293b;
-  --text-secondary: #64748b;
-  --text-muted: #94a3b8;
-  --text-accent: #0284c7;
+  --text-primary: #000000;
+  --text-secondary: #000000;
+  --text-muted: #000000;
+  --text-accent: #000000;
 
   --border: rgba(0, 212, 255, 0.15);
   --border-strong: rgba(0, 212, 255, 0.3);

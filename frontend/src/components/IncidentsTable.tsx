@@ -16,7 +16,7 @@ const LABEL_COLORS: Record<string, string> = {
   'Port Scan': '#69db7c',
   'After Hours': '#74c0fc',
   'Beaconing': '#da77f2',
-  'Normal': '#868e96',
+  'Normal': '#ffffff',
 };
 
 function deriveSeverity(riskScore: number): string {
