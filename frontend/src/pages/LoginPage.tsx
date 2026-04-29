@@ -106,25 +106,80 @@ export default function LoginPage() {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
-    // USB symbol-like junctions: each has a main point with 3 branching lines (like USB trident)
-    interface USBJunction {
-      x: number;
+    // Circuit board traces - horizontal lines entering from left/right edges toward center
+    interface CircuitTrace {
       y: number;
-      branches: { angle: number; length: number; pulseOffset: number }[];
+      startX: number;
+      endX: number;
+      direction: number; // 1 for left-to-right, -1 for right-to-left
+      pulseOffset: number;
+      pulseSpeed: number;
+      hasVertical: boolean;
+      verticalX: number;
+      verticalStart: number;
+      verticalEnd: number;
+      time: number;
+    }
+
+    const traces: CircuitTrace[] = [];
+    const centerX = canvas.width / 2;
+    const traceCount = 20;
+
+    for (let i = 0; i < traceCount; i++) {
+      const y = (canvas.height / (traceCount + 1)) * (i + 1);
+      const fromLeft = i % 2 === 0;
+      traces.push({
+        y: y,
+        startX: fromLeft ? 0 : canvas.width,
+        endX: centerX + (Math.random() - 0.5) * 200,
+        direction: fromLeft ? 1 : -1,
+        pulseOffset: Math.random() * Math.PI * 2,
+        pulseSpeed: 0.015 + Math.random() * 0.02,
+        hasVertical: Math.random() > 0.5,
+        verticalX: centerX + (Math.random() - 0.5) * 300,
+        verticalStart: y - 30 - Math.random() * 50,
+        verticalEnd: y + 30 + Math.random() * 50,
+        time: Math.random() * 100,
+      });
+    }
+
+    // Vertical connecting traces
+    interface VerticalTrace {
+      x: number;
+      startY: number;
+      endY: number;
+      pulseOffset: number;
       pulseSpeed: number;
       time: number;
     }
 
-    const junctions: USBJunction[] = [];
-    for (let i = 0; i < 15; i++) {
-      junctions.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        branches: [
-          { angle: -Math.PI / 2, length: 30 + Math.random() * 40, pulseOffset: Math.random() * Math.PI * 2 }, // up
-          { angle: -Math.PI / 4, length: 25 + Math.random() * 35, pulseOffset: Math.random() * Math.PI * 2 }, // up-right
-          { angle: -3 * Math.PI / 4, length: 25 + Math.random() * 35, pulseOffset: Math.random() * Math.PI * 2 }, // up-left
-        ],
+    const verticalTraces: VerticalTrace[] = [];
+    for (let i = 0; i < 10; i++) {
+      verticalTraces.push({
+        x: canvas.width * 0.3 + Math.random() * canvas.width * 0.4,
+        startY: Math.random() * canvas.height * 0.3,
+        endY: canvas.height * 0.7 + Math.random() * canvas.height * 0.3,
+        pulseOffset: Math.random() * Math.PI * 2,
+        pulseSpeed: 0.01 + Math.random() * 0.02,
+        time: Math.random() * 100,
+      });
+    }
+
+    // Circuit nodes (junction points)
+    interface CircuitNode {
+      x: number;
+      y: number;
+      radius: number;
+      pulseSpeed: number;
+      time: number;
+    }
+
+    const nodes: CircuitNode[] = [];
+    for (let i = 0; i < 12; i++) {
+      nodes.push({
+        x: canvas.width * 0.2 + Math.random() * canvas.width * 0.6,
+        y: canvas.height * 0.2 + Math.random() * canvas.height * 0.6,
+        radius: 3 + Math.random() * 4,
         pulseSpeed: 0.02 + Math.random() * 0.03,
         time: Math.random() * 100,
       });
@@ -163,70 +218,121 @@ export default function LoginPage() {
         ctx.stroke();
       }
 
-      // Draw USB symbol junctions with electric pulse
-      junctions.forEach(j => {
-        j.time += j.pulseSpeed;
+      // Draw horizontal circuit traces from edges toward center
+      traces.forEach(t => {
+        t.time += t.pulseSpeed;
+        const pulsePos = ((t.time + t.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
 
-        j.branches.forEach((branch, idx) => {
-          const endX = j.x + Math.cos(branch.angle) * branch.length;
-          const endY = j.y + Math.sin(branch.angle) * branch.length;
+        // Draw main horizontal trace
+        const gradient = ctx.createLinearGradient(t.startX, t.y, t.endX, t.y);
+        const baseOpacity = 0.15 + 0.1 * Math.sin(t.time);
+        gradient.addColorStop(0, `rgba(0, 150, 255, ${baseOpacity * 0.3})`);
+        gradient.addColorStop(0.5, `rgba(0, 212, 255, ${baseOpacity})`);
+        gradient.addColorStop(1, `rgba(0, 150, 255, ${baseOpacity * 0.5})`);
 
-          // Create electric pulse effect along the branch
-          const pulsePosition = ((j.time + branch.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
-          const pulseX = j.x + (endX - j.x) * pulsePosition;
-          const pulseY = j.y + (endY - j.y) * pulsePosition;
-
-          // Draw the branch line
-          const gradient = ctx.createLinearGradient(j.x, j.y, endX, endY);
-          const baseOpacity = 0.15 + 0.1 * Math.sin(j.time + branch.pulseOffset);
-          gradient.addColorStop(0, `rgba(0, 150, 255, ${baseOpacity})`);
-          gradient.addColorStop(0.5, `rgba(0, 212, 255, ${baseOpacity + 0.1})`);
-          gradient.addColorStop(1, `rgba(0, 150, 255, ${baseOpacity})`);
-
-          ctx.strokeStyle = gradient;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(j.x, j.y);
-          ctx.lineTo(endX, endY);
-          ctx.stroke();
-
-          // Draw electric pulse (bright point moving along branch)
-          const pulseGlow = 0.5 + 0.5 * Math.sin(j.time * 3 + branch.pulseOffset);
-          ctx.shadowBlur = 15 * pulseGlow;
-          ctx.shadowColor = 'rgba(0, 212, 255, 0.8)';
-          ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow})`;
-          ctx.beginPath();
-          ctx.arc(pulseX, pulseY, 2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.shadowBlur = 0;
-
-          // Add electric sparks at branch endpoints
-          if (idx === 0) {
-            ctx.strokeStyle = `rgba(0, 212, 255, ${0.3 + 0.2 * Math.sin(j.time * 2)})`;
-            ctx.lineWidth = 1;
-            for (let s = 0; s < 3; s++) {
-              const sparkAngle = branch.angle + (Math.random() - 0.5) * 0.8;
-              const sparkLen = 5 + Math.random() * 10;
-              ctx.beginPath();
-              ctx.moveTo(endX, endY);
-              ctx.lineTo(
-                endX + Math.cos(sparkAngle) * sparkLen,
-                endY + Math.sin(sparkAngle) * sparkLen
-              );
-              ctx.stroke();
-            }
-          }
-        });
-
-        // Draw junction point (circle at branch origin)
-        const junctionPulse = 0.5 + 0.5 * Math.sin(j.time);
-        ctx.shadowBlur = 20 * junctionPulse;
-        ctx.shadowColor = 'rgba(0, 212, 255, 0.6)';
-        ctx.fillStyle = `rgba(0, 212, 255, ${0.4 + 0.3 * junctionPulse})`;
+        ctx.strokeStyle = gradient;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(j.x, j.y, 3, 0, Math.PI * 2);
+        ctx.moveTo(t.startX, t.y);
+        ctx.lineTo(t.endX, t.y);
+        ctx.stroke();
+
+        // Draw pulse moving along trace
+        const pulseX = t.startX + (t.endX - t.startX) * pulsePos;
+        const pulseGlow = 0.6 + 0.4 * Math.sin(t.time * 3 + t.pulseOffset);
+        ctx.shadowBlur = 12 * pulseGlow;
+        ctx.shadowColor = 'rgba(0, 212, 255, 0.9)';
+        ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow})`;
+        ctx.beginPath();
+        ctx.arc(pulseX, t.y, 2.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.shadowBlur = 0;
+
+        // Draw vertical branch if present
+        if (t.hasVertical) {
+          const vGradient = ctx.createLinearGradient(t.verticalX, t.verticalStart, t.verticalX, t.verticalEnd);
+          vGradient.addColorStop(0, `rgba(0, 150, 255, ${baseOpacity * 0.5})`);
+          vGradient.addColorStop(1, `rgba(0, 212, 255, ${baseOpacity * 0.8})`);
+
+          ctx.strokeStyle = vGradient;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(t.verticalX, t.verticalStart);
+          ctx.lineTo(t.verticalX, t.verticalEnd);
+          ctx.stroke();
+
+          // Vertical pulse
+          const vPulsePos = ((t.time * 0.7 + t.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
+          const vPulseY = t.verticalStart + (t.verticalEnd - t.verticalStart) * vPulsePos;
+          ctx.shadowBlur = 8;
+          ctx.shadowColor = 'rgba(0, 212, 255, 0.7)';
+          ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow * 0.8})`;
+          ctx.beginPath();
+          ctx.arc(t.verticalX, vPulseY, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+      });
+
+      // Draw vertical connecting traces
+      verticalTraces.forEach(v => {
+        v.time += v.pulseSpeed;
+        const baseOpacity = 0.12 + 0.08 * Math.sin(v.time);
+
+        ctx.strokeStyle = `rgba(0, 180, 255, ${baseOpacity})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(v.x, v.startY);
+        ctx.lineTo(v.x, v.endY);
+        ctx.stroke();
+
+        // Pulse moving vertically
+        const pulsePos = ((v.time + v.pulseOffset) % (Math.PI * 2)) / (Math.PI * 2);
+        const pulseY = v.startY + (v.endY - v.startY) * pulsePos;
+        const pulseGlow = 0.5 + 0.5 * Math.sin(v.time * 2 + v.pulseOffset);
+        ctx.shadowBlur = 10 * pulseGlow;
+        ctx.shadowColor = 'rgba(0, 212, 255, 0.8)';
+        ctx.fillStyle = `rgba(200, 240, 255, ${pulseGlow})`;
+        ctx.beginPath();
+        ctx.arc(v.x, pulseY, 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      });
+
+      // Draw circuit nodes (junction points)
+      nodes.forEach(n => {
+        n.time += n.pulseSpeed;
+        const nodePulse = 0.4 + 0.6 * Math.sin(n.time);
+
+        // Outer glow
+        ctx.shadowBlur = 15 * nodePulse;
+        ctx.shadowColor = 'rgba(0, 212, 255, 0.5)';
+        ctx.fillStyle = `rgba(0, 212, 255, ${0.3 + 0.2 * nodePulse})`;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius + 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Inner circle
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = `rgba(200, 240, 255, ${0.6 + 0.3 * nodePulse})`;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draw small connecting stubs (like circuit pads)
+        ctx.strokeStyle = `rgba(0, 212, 255, ${0.3 + 0.2 * nodePulse})`;
+        ctx.lineWidth = 1.5;
+        const stubLen = 8;
+        // Right stub
+        ctx.beginPath();
+        ctx.moveTo(n.x + n.radius, n.y);
+        ctx.lineTo(n.x + n.radius + stubLen, n.y);
+        ctx.stroke();
+        // Left stub
+        ctx.beginPath();
+        ctx.moveTo(n.x - n.radius, n.y);
+        ctx.lineTo(n.x - n.radius - stubLen, n.y);
+        ctx.stroke();
       });
 
       // Draw moving particles
