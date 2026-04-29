@@ -134,7 +134,7 @@ export default function LoginPage() {
         endX: centerX + (Math.random() - 0.5) * 200,
         direction: fromLeft ? 1 : -1,
         pulseOffset: Math.random() * Math.PI * 2,
-        pulseSpeed: 0.015 + Math.random() * 0.02,
+        pulseSpeed: 0.004 + Math.random() * 0.006, // Slower glow frequency
         hasVertical: Math.random() > 0.5,
         verticalX: centerX + (Math.random() - 0.5) * 300,
         verticalStart: y - 30 - Math.random() * 50,
@@ -160,7 +160,7 @@ export default function LoginPage() {
         startY: Math.random() * canvas.height * 0.3,
         endY: canvas.height * 0.7 + Math.random() * canvas.height * 0.3,
         pulseOffset: Math.random() * Math.PI * 2,
-        pulseSpeed: 0.01 + Math.random() * 0.02,
+        pulseSpeed: 0.003 + Math.random() * 0.005, // Slower glow frequency
         time: Math.random() * 100,
       });
     }
@@ -171,6 +171,7 @@ export default function LoginPage() {
       y: number;
       radius: number;
       pulseSpeed: number;
+      pulseOffset: number;
       time: number;
     }
 
@@ -180,7 +181,8 @@ export default function LoginPage() {
         x: canvas.width * 0.2 + Math.random() * canvas.width * 0.6,
         y: canvas.height * 0.2 + Math.random() * canvas.height * 0.6,
         radius: 3 + Math.random() * 4,
-        pulseSpeed: 0.02 + Math.random() * 0.03,
+        pulseSpeed: 0.005 + Math.random() * 0.008, // Slower glow frequency
+        pulseOffset: Math.random() * Math.PI * 2,
         time: Math.random() * 100,
       });
     }
@@ -221,8 +223,12 @@ export default function LoginPage() {
       // Draw horizontal circuit traces from edges toward center (individual glow fade in/out)
       traces.forEach(t => {
         t.time += t.pulseSpeed;
-        // Each line fades in and out individually
-        const fadeOpacity = 0.15 + 0.25 * (0.5 + 0.5 * Math.sin(t.time + t.pulseOffset));
+        // Each line glows with slow frequency, staying on longer (square-ish wave)
+        const wave = Math.sin(t.time + t.pulseOffset);
+        // Transform sine wave to have longer "on" period (glows for ~0.5s longer)
+        const normalizedWave = (wave + 1) / 2; // Convert -1..1 to 0..1
+        const shapedWave = normalizedWave < 0.3 ? 0 : normalizedWave > 0.7 ? 1 : (normalizedWave - 0.3) / 0.4; // Stays high longer
+        const fadeOpacity = 0.1 + 0.3 * shapedWave;
 
         // Draw main horizontal trace with individual glow
         ctx.strokeStyle = `rgba(0, 180, 255, ${fadeOpacity})`;
@@ -237,7 +243,10 @@ export default function LoginPage() {
 
         // Draw vertical branch if present (also with individual glow)
         if (t.hasVertical) {
-          const vFadeOpacity = 0.12 + 0.2 * (0.5 + 0.5 * Math.sin(t.time * 0.8 + t.pulseOffset + 1));
+          const vWave = Math.sin(t.time * 0.8 + t.pulseOffset + 1);
+          const vNormalized = (vWave + 1) / 2;
+          const vShaped = vNormalized < 0.3 ? 0 : vNormalized > 0.7 ? 1 : (vNormalized - 0.3) / 0.4;
+          const vFadeOpacity = 0.08 + 0.2 * vShaped;
           ctx.strokeStyle = `rgba(0, 180, 255, ${vFadeOpacity})`;
           ctx.lineWidth = 2.5;
           ctx.shadowBlur = 8 * (vFadeOpacity / 0.32);
@@ -253,7 +262,11 @@ export default function LoginPage() {
       // Draw vertical connecting traces (individual glow fade in/out)
       verticalTraces.forEach(v => {
         v.time += v.pulseSpeed;
-        const fadeOpacity = 0.12 + 0.2 * (0.5 + 0.5 * Math.sin(v.time + v.pulseOffset));
+        // Slower glow with longer "on" period
+        const vWave = Math.sin(v.time + v.pulseOffset);
+        const vNormalized = (vWave + 1) / 2;
+        const vShaped = vNormalized < 0.3 ? 0 : vNormalized > 0.7 ? 1 : (vNormalized - 0.3) / 0.4;
+        const fadeOpacity = 0.08 + 0.2 * vShaped;
 
         ctx.strokeStyle = `rgba(0, 180, 255, ${fadeOpacity})`;
         ctx.lineWidth = 2.5;
@@ -266,10 +279,14 @@ export default function LoginPage() {
         ctx.shadowBlur = 0;
       });
 
-      // Draw circuit nodes (junction points) - individual glow fade in/out
+      // Draw circuit nodes (junction points) - individual glow fade in/out (slower, longer on)
       nodes.forEach(n => {
         n.time += n.pulseSpeed;
-        const nodeGlow = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(n.time));
+        // Slower glow with longer "on" period
+        const nWave = Math.sin(n.time + n.pulseOffset);
+        const nNormalized = (nWave + 1) / 2;
+        const nShaped = nNormalized < 0.3 ? 0 : nNormalized > 0.7 ? 1 : (nNormalized - 0.3) / 0.4;
+        const nodeGlow = 0.2 + 0.8 * nShaped;
 
         // Outer glow (individual fade)
         ctx.shadowBlur = 15 * nodeGlow;
