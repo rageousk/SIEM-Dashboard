@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Sun, Moon } from 'lucide-react';
 import { useChat } from '../hooks/useChat';
 import { ArrowLeft } from 'lucide-react';
 import { logoutUser } from '../services/auth';
@@ -25,6 +26,15 @@ const SUGGESTIONS: Suggestion[] = [
 const AIChatPage: React.FC = () => {
   const navigate = useNavigate();
   const { messages, isLoading, sendMessage, clearMessages } = useChat();
+
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    return (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'dark';
+  });
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('theme', theme);
+  }, [theme]);
+  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -65,6 +75,11 @@ const AIChatPage: React.FC = () => {
               Clear Session
             </button>
           )}
+
+          <button className="theme-toggle-btn" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
 
           <button className="chat-nav-btn" onClick={handleLogout}>
             Sign Out
