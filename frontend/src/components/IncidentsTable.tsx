@@ -16,7 +16,7 @@ const LABEL_COLORS: Record<string, string> = {
   'Port Scan': '#69db7c',
   'After Hours': '#74c0fc',
   'Beaconing': '#da77f2',
-  'Normal': '#ffffff',
+  'Normal': '#808080',
 };
 
 function deriveSeverity(riskScore: number): string {
@@ -217,7 +217,7 @@ const getLocationSortValue = (inc: Incident) => {
 
       <div className="table-wrapper">
         <table className="incidents-table">
-          <thead>
+          <thead className='table-header' >
             <tr>
               {tableColumns.map(col => (
                 <th
