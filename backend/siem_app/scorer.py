@@ -95,23 +95,54 @@ def calculate_priority_score(risk_score: int | float, privilege: str, dest_ip: s
     return int(max(0, min(100, priority)))
 
 
-def calculate_severity(risk_score: int | float, threat_flags: int, label: str) -> str:
+def calculate_severity(
+    risk_score: int | float,
+    threat_flags: int,
+    label: str,
+    source_ip: str = "",
+    dest_ip: str = "",
+) -> str:
     """
     Calculate severity: critical, high, medium, low.
-    
-    Logic:
-    - critical: risk > 75 OR 3+ threat flags OR Beaconing
-    - high: risk > 50 OR 2+ threat flags
-    - medium: risk > 30 OR 1+ threat flags
-    - low: otherwise
+
+    Behavioral rules (ML risk score + attack flags) set a base severity.
+    IP reputation then acts as a floor — a known-bad IP cannot produce
+    severity below its reputation threshold:
+
+      IP risk >= 90  → floor is "high"   (C2 servers, heavy brute-force)
+      IP risk >= 75  → floor is "medium" (data-exfil, port-scan recon)
+      IP risk >= 50  → floor is "low"
+
+    The higher of behavioral severity and IP floor wins.
     """
+    SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+    RANK_SEVERITY = {v: k for k, v in SEVERITY_RANK.items()}
+
+    # --- behavioral severity ---
     if risk_score > 75 or threat_flags >= 3 or label == "Beaconing":
-        return "critical"
-    if risk_score > 50 or threat_flags >= 2:
-        return "high"
-    if risk_score > 30 or threat_flags >= 1:
-        return "medium"
-    return "low"
+        behavioral = "critical"
+    elif risk_score > 50 or threat_flags >= 2:
+        behavioral = "high"
+    elif risk_score > 30 or threat_flags >= 1:
+        behavioral = "medium"
+    else:
+        behavioral = "low"
+
+    # --- IP reputation floor ---
+    _, _, ip_db = load_models()
+    ip_floor_rank = 0
+    for ip in (source_ip, dest_ip):
+        if ip:
+            ip_risk = ip_db.get(ip, {}).get("risk_score", 0)
+            if ip_risk >= 90:
+                ip_floor_rank = max(ip_floor_rank, SEVERITY_RANK["high"])
+            elif ip_risk >= 75:
+                ip_floor_rank = max(ip_floor_rank, SEVERITY_RANK["medium"])
+            elif ip_risk >= 50:
+                ip_floor_rank = max(ip_floor_rank, SEVERITY_RANK["low"])
+
+    final_rank = max(SEVERITY_RANK[behavioral], ip_floor_rank)
+    return RANK_SEVERITY.get(final_rank, "low")
 
 
 def score_log(log_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -156,12 +187,13 @@ def score_log(log_data: Dict[str, Any]) -> Dict[str, Any]:
     risk_score = calculate_risk_score(anomaly_score)
     
     privilege = log_data.get('privilege', 'Medium')
+    source_ip = log_data.get('source_ip', '')
     dest_ip = log_data.get('dest_ip', '')
     label = log_data.get('label', 'Normal')
     threat_flags = log_data.get('threat_flags', 0)
-    
+
     priority_score = calculate_priority_score(risk_score, privilege, dest_ip, label)
-    severity = calculate_severity(risk_score, threat_flags, label)
+    severity = calculate_severity(risk_score, threat_flags, label, source_ip, dest_ip)
     
     return {
         "anomaly_prediction": int(prediction),

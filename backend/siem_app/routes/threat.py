@@ -1,4 +1,6 @@
 from datetime import datetime
+import os
+import json
 
 from flask.views import MethodView
 from flask_smorest import Blueprint
@@ -12,7 +14,18 @@ from ..schemas import (
     BlockThreatBodySchema,
     BlockThreatSuccessSchema,
     ThreatDocResponseSchema,
+    UnblockIPSuccessSchema,
 )
+
+# Fallback: load ip_reputation_db.json for when MongoDB doesn't have the IP
+_JSON_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(__file__)), "..", "ai-model", "data", "ip_reputation_db.json"
+)
+try:
+    with open(_JSON_PATH, "r") as _f:
+        _IP_REPUTATION_DB = json.load(_f)
+except Exception:
+    _IP_REPUTATION_DB = {}
 from ..serialize import serialize_mongo_doc
 
 blp = Blueprint(
@@ -35,20 +48,24 @@ class ThreatIntelListResource(MethodView):
 
 @blp.route("/ip-info/<string:ip>")
 class IPInfoResource(MethodView):
-    @jwt_required()
-    @blp.response(200)
-    @blp.response(404, ApiMessageErrorSchema)
-    @blp.response(500, ApiErrorSchema)
+    # No auth required — IP reputation is non-sensitive, public threat intelligence
     def get(self, ip):
-        """Get full IP info from threat_intel collection."""
+        """Get full IP info from threat_intel collection, with JSON file fallback."""
         try:
             db = get_db()
             threat = db["threat_intel"].find_one({"_id": ip})
 
-            if not threat:
-                return {"success": False, "message": "IP not found"}, 404
+            if threat:
+                from ..serialize import serialize_mongo_doc
+                return serialize_mongo_doc(threat)
 
-            return serialize_mongo_doc(threat)
+            # Fallback: try ip_reputation_db.json directly
+            if ip in _IP_REPUTATION_DB:
+                entry = dict(_IP_REPUTATION_DB[ip])
+                entry["ip"] = ip
+                return entry
+
+            return {"success": False, "message": "IP not found"}, 404
 
         except Exception as e:
             return {"success": False, "error": str(e)}, 500
@@ -109,6 +126,39 @@ class ThreatBlockResource(MethodView):
             return {
                 "success": True,
                 "message": "IP blocked successfully",
+                "data": serialize_mongo_doc(result),
+            }
+
+        except Exception as e:
+            return {"success": False, "error": str(e)}, 500
+
+
+@blp.route("/threat/<string:ip>/unblock")
+class ThreatUnblockResource(MethodView):
+    @jwt_required()
+    @blp.response(200, UnblockIPSuccessSchema)
+    @blp.response(404, ApiMessageErrorSchema)
+    @blp.response(500, ApiErrorSchema)
+    def put(self, ip):
+        """Remove blocked status from an IP in threat_intel."""
+        try:
+            db = get_db()
+
+            result = db["threat_intel"].find_one_and_update(
+                {"_id": ip},
+                {
+                    "$set": {"status": "Active"},
+                    "$unset": {"blocked_at": "", "blocked_by": "", "blocked_reason": ""},
+                },
+                return_document=ReturnDocument.AFTER,
+            )
+
+            if not result:
+                return {"success": False, "message": "IP not found"}, 404
+
+            return {
+                "success": True,
+                "message": "IP unblocked successfully",
                 "data": serialize_mongo_doc(result),
             }
 

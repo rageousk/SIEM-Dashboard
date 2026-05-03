@@ -224,12 +224,15 @@ class ChatResource(MethodView):
     def post(self, body):
         try:
             message = body.get("message", "").strip()
-            
+            incident_context = body.get("incident_context")
+
             if not message:
                 return {"success": False, "error": "Message cannot be empty"}, 400
 
             db = get_db()
             context_data = query_relevant_data(message, db)
+            if incident_context:
+                context_data["incident"] = incident_context
             ai_response = get_ai_response(message, context_data)
 
             return {"success": True, "message": ai_response}

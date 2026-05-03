@@ -91,6 +91,24 @@ class CloseIncidentBodySchema(Schema):
     resolution_reason = fields.String(required=False, allow_none=True)
     blocked_ip = fields.String(required=False, allow_none=True)
     resolved_by = fields.String(required=False, allow_none=True)
+    comment = fields.String(required=False, allow_none=True)
+    classification = fields.String(required=False, allow_none=True)
+    incident_name = fields.String(required=False, allow_none=True)
+    tags = fields.List(fields.String(), required=False, allow_none=True)
+    severity = fields.String(required=False, allow_none=True)
+    assigned_to = fields.String(required=False, allow_none=True)
+
+
+class UnblockIPSuccessSchema(Schema):
+    success = fields.Boolean()
+    message = fields.String()
+    data = fields.Raw(allow_none=True)
+
+
+class AutoCloseNormalResponseSchema(Schema):
+    success = fields.Boolean()
+    message = fields.String()
+    closed = fields.Integer()
 
 
 class ThreatDocResponseSchema(Schema):
@@ -125,6 +143,7 @@ class DashboardStatsResponseSchema(Schema):
 
 class ChatRequestSchema(Schema):
     message = fields.String(required=True, metadata={"example": "Summarize all threat events from the last 24 hours"})
+    incident_context = fields.Dict(load_default=None, metadata={"description": "Optional incident data for context-aware chat"})
 
 
 class ChatResponseSchema(Schema):

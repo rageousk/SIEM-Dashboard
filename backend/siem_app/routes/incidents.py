@@ -17,6 +17,7 @@ from ..schemas import (
     IncidentsCountSchema,
     ListIncidentsQuerySchema,
     UpdateIncidentStatusSchema,
+    AutoCloseNormalResponseSchema,
 )
 from ..serialize import serialize_mongo_doc, serialize_mongo_value
 import os
@@ -165,12 +166,50 @@ class IncidentStatusResource(MethodView):
             except Exception:
                 return {"success": False, "message": "Invalid incident id"}, 400
 
-            status = body.get("status")
+            status = body.get("status") or None   # treat empty string as None
             assigned_to = body.get("assigned_to")
 
-            update = {"status": status, "updated_at": datetime.utcnow()}
+            # Fetch current incident for business-rule checks
+            current = db["incidents"].find_one({"_id": object_id})
+            if not current:
+                return {"success": True, "message": "Incident not found", "data": None}
+
+            update = {"updated_at": datetime.utcnow()}
+
+            # Determine the effective assignee after this update
+            if assigned_to is not None:
+                effective_assignee = assigned_to  # may be "" (unassigning)
+            else:
+                effective_assignee = current.get("assigned_to") or ""
+
+            # Rule: cannot set status to 'active' if there is no assignee
+            if status == "active" and not effective_assignee:
+                return {
+                    "success": False,
+                    "message": "Cannot set status to Active without assigning to someone first",
+                }, 400
+
+            # Rule: 'closed' status is reserved for AI_SIEM_PROXY (Normal traffic only)
+            if status == "closed":
+                return {
+                    "success": False,
+                    "message": "Closed status is reserved for AI_SIEM_PROXY (Normal traffic auto-close only)",
+                }, 400
+
+            # Apply explicit status if provided
+            if status:
+                update["status"] = status
+
+            # Apply assignee update
             if assigned_to is not None:
                 update["assigned_to"] = assigned_to
+                current_status = current.get("status") or "new"  # treat None/null as 'new'
+                # Auto-promote: assigning someone to a 'new' (or unset) incident → set active
+                if assigned_to and not status and current_status == "new":
+                    update["status"] = "active"
+                # Auto-demote: removing assignee from an 'active' incident → reset to new
+                if not assigned_to and not status and current_status == "active":
+                    update["status"] = "new"
 
             result = db["incidents"].find_one_and_update(
                 {"_id": object_id},
@@ -208,9 +247,19 @@ class IncidentCloseResource(MethodView):
                 "resolution_reason": body.get("resolution_reason"),
                 "blocked_ip": body.get("blocked_ip") or None,
                 "resolved_by": body.get("resolved_by"),
+                "comment": body.get("comment"),
+                "classification": body.get("classification"),
+                "tags": body.get("tags") or [],
                 "resolved_at": datetime.utcnow(),
                 "updated_at": datetime.utcnow(),
             }
+            # Allow overriding severity, name, assignee from manage panel
+            if body.get("incident_name"):
+                update["incident_name"] = body.get("incident_name")
+            if body.get("severity"):
+                update["severity"] = body.get("severity")
+            if body.get("assigned_to") is not None:
+                update["assigned_to"] = body.get("assigned_to")
 
             result = db["incidents"].find_one_and_update(
                 {"_id": object_id},
@@ -222,6 +271,41 @@ class IncidentCloseResource(MethodView):
                 "success": True,
                 "message": "Incident closed",
                 "data": serialize_mongo_doc(result),
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e)}, 500
+
+
+@blp.route("/incidents/auto-close-normal")
+class IncidentAutoCloseNormalResource(MethodView):
+    @blp.response(200, AutoCloseNormalResponseSchema)
+    def post(self):
+        """Auto-close all Normal traffic incidents (label=Normal). Called by AI_SIEM_PROXY."""
+        try:
+            db = get_db()
+            result = db["incidents"].update_many(
+                {
+                    "label": "Normal",
+                    "status": {"$nin": ["closed", "resolved"]},
+                },
+                {
+                    "$set": {
+                        "status": "closed",
+                        "assigned_to": "AI_SIEM_PROXY",
+                        "resolution": "Auto-closed: Expected activity",
+                        "resolution_reason": "Normal",
+                        "classification": "Informational, expected activity - Confirmed activity",
+                        "comment": "Automatically closed by AI_SIEM_PROXY. Normal traffic — expected activity, no threat detected.",
+                        "resolved_by": "AI_SIEM_PROXY",
+                        "resolved_at": datetime.utcnow(),
+                        "updated_at": datetime.utcnow(),
+                    }
+                },
+            )
+            return {
+                "success": True,
+                "message": f"Auto-closed {result.modified_count} Normal traffic incidents",
+                "closed": result.modified_count,
             }
         except Exception as e:
             return {"success": False, "error": str(e)}, 500

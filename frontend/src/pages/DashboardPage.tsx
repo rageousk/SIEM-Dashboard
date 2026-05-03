@@ -1,13 +1,15 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare, Sun, Moon } from 'lucide-react';
-import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee } from '../services/api';
+import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare, Sun, Moon, ChevronDown, Calendar } from 'lucide-react';
+import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee, manageIncident } from '../services/api';
 import { logoutUser } from '../services/auth';
-import type { Incident, IPInfo } from '../services/api';
+import type { Incident, IPInfo, ManageIncidentPayload } from '../services/api';
 import { StatsCharts } from '../components/StatsCharts';
 import { ThreatIntelPanel } from '../components/ThreatIntelPanel';
 import { IncidentsTable } from '../components/IncidentsTable';
 import { IncidentModal } from '../components/IncidentModal';
+import { IPDetailModal } from '../components/IPDetailModal';
+import { ManageIncidentSidebar } from '../components/ManageIncidentSidebar';
 import './DashboardPage.css';
 
 export default function DashboardPage() {
@@ -23,17 +25,51 @@ export default function DashboardPage() {
   const [threatIntel, setThreatIntel] = useState<IPInfo[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
-  const [selectedIPInfo, setSelectedIPInfo] = useState<IPInfo | null>(null);
+  const [selectedIPDetail, setSelectedIPDetail] = useState<{ ip: string; info: IPInfo | null; loading: boolean } | null>(null);
+  const [manageSidebarIncident, setManageSidebarIncident] = useState<{ incident: Incident; status: 'resolved' } | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [threatPage, setThreatPage] = useState(1);
   const [timeFilter, setTimeFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('');
-  const [timeRangeStart, setTimeRangeStart] = useState('');
-  const [timeRangeEnd, setTimeRangeEnd] = useState('');
+  const [showTimeDropdown, setShowTimeDropdown] = useState(false);
+  const [showCustomPicker, setShowCustomPicker] = useState(false);
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const timeDropdownRef = useRef<HTMLDivElement>(null);
   const THREAT_PAGE_SIZE = 7;
+
+  const TIME_PRESETS = [
+    { value: '30m', label: 'Last 30 minutes' },
+    { value: '1h',  label: 'Last hour' },
+    { value: '4h',  label: 'Last 4 hours' },
+    { value: '12h', label: 'Last 12 hours' },
+    { value: '24h', label: 'Last 24 hours' },
+    { value: '48h', label: 'Last 48 hours' },
+    { value: '72h', label: 'Last 3 days' },
+    { value: '7d',  label: 'Last 7 days' },
+    { value: 'all', label: 'All Time' },
+    { value: 'custom', label: 'Custom' },
+  ];
+
+  const timeFilterLabel = useMemo(() => {
+    if (timeFilter === 'custom' && customFrom && customTo) return `${customFrom} → ${customTo}`;
+    return TIME_PRESETS.find(p => p.value === timeFilter)?.label || 'All Time';
+  }, [timeFilter, customFrom, customTo]);
+
+  // Close time dropdown when clicking outside
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (timeDropdownRef.current && !timeDropdownRef.current.contains(e.target as Node)) {
+        setShowTimeDropdown(false);
+        setShowCustomPicker(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -70,24 +106,88 @@ export default function DashboardPage() {
     return 'low';
   };
 
-  const threatTotalPages = Math.ceil(threatIntel.length / THREAT_PAGE_SIZE);
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      const [incidentsData, threatData, countData] = await Promise.all([
+        fetchIncidents(100000),
+        fetchThreatIntel(),
+        fetchIncidentsCount(),
+      ]);
+      setIncidents(incidentsData);
+      setThreatIntel(threatData);
+      setTotalCount(countData.count);
+    } catch (err) {
+      console.error('Failed to refresh data:', err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  // Filter incidents by the selected time range
+  const filteredIncidents = useMemo(() => {
+    if (!timeFilter || timeFilter === 'all') return incidents;
+    if (timeFilter === 'custom') {
+      return incidents.filter(inc => {
+        if (!inc.timestamp) return true;
+        const t = new Date(inc.timestamp).getTime();
+        const from = customFrom ? new Date(customFrom).getTime() : null;
+        const to   = customTo   ? new Date(customTo).getTime()   : null;
+        if (from && t < from) return false;
+        if (to   && t > to)   return false;
+        return true;
+      });
+    }
+    const msMap: Record<string, number> = {
+      '30m': 30 * 60 * 1000,
+      '1h':  60 * 60 * 1000,
+      '4h':  4 * 60 * 60 * 1000,
+      '12h': 12 * 60 * 60 * 1000,
+      '24h': 24 * 60 * 60 * 1000,
+      '48h': 48 * 60 * 60 * 1000,
+      '72h': 72 * 60 * 60 * 1000,
+      '7d':  7 * 24 * 60 * 60 * 1000,
+    };
+    const ms = msMap[timeFilter];
+    if (!ms) return incidents;
+    const cutoff = Date.now() - ms;
+    return incidents.filter(inc => {
+      if (!inc.timestamp) return true;
+      return new Date(inc.timestamp).getTime() >= cutoff;
+    });
+  }, [incidents, timeFilter, customFrom, customTo]);
+
+  // Only show threat intel IPs that actually appear in the time-filtered incidents
+  const filteredThreatIntel = useMemo(() => {
+    const incidentIPs = new Set<string>();
+    filteredIncidents.forEach(inc => {
+      if (inc.source_ip) incidentIPs.add(inc.source_ip);
+      if (inc.dest_ip) incidentIPs.add(inc.dest_ip);
+    });
+    return threatIntel.filter(t => incidentIPs.has(t.ip));
+  }, [threatIntel, filteredIncidents]);
+
+  // Reset to page 1 when time filter changes
+  useEffect(() => { setThreatPage(1); }, [filteredThreatIntel]);
+
+  const threatTotalPages = Math.ceil(filteredThreatIntel.length / THREAT_PAGE_SIZE);
   const paginatedThreatIntel = useMemo(() => {
     const start = (threatPage - 1) * THREAT_PAGE_SIZE;
-    return threatIntel.slice(start, start + THREAT_PAGE_SIZE);
-  }, [threatIntel, threatPage]);
+    return filteredThreatIntel.slice(start, start + THREAT_PAGE_SIZE);
+  }, [filteredThreatIntel, threatPage]);
 
   const stats = useMemo(() => {
-    const total = incidents.length;
-    const critical = incidents.filter(i => i.severity === 'critical' || (i.anomaly_score ?? 0) >= 75).length;
-    const avgRisk = total > 0 ? Math.round(incidents.reduce((sum, i) => sum + (i.anomaly_score ?? 0), 0) / total) : 0;
-    const bruteForce = incidents.filter(i => i.label === 'Brute Force').length;
-    const avgPriority = total > 0 ? Math.round(incidents.reduce((sum, i) => sum + (i.priority_score ?? 0), 0) / total) : 0;
+    const total = filteredIncidents.length;
+    const critical = filteredIncidents.filter(i => i.severity === 'critical' || (i.anomaly_score ?? 0) >= 75).length;
+    const avgRisk = total > 0 ? Math.round(filteredIncidents.reduce((sum, i) => sum + (i.anomaly_score ?? 0), 0) / total) : 0;
+    const bruteForce = filteredIncidents.filter(i => i.label === 'Brute Force').length;
+    const avgPriority = total > 0 ? Math.round(filteredIncidents.reduce((sum, i) => sum + (i.priority_score ?? 0), 0) / total) : 0;
     return { total, critical, avgRisk, bruteForce, avgPriority };
-  }, [incidents]);
+  }, [filteredIncidents]);
 
   const severityData = useMemo(() => {
-    const counts: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0 };
-    incidents.forEach(i => {
+    const counts: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0, informational: 0 };
+    filteredIncidents.forEach(i => {
       let sev = i.severity;
       if (!sev) {
         const score = i.anomaly_score ?? i.risk_score ?? 0;
@@ -99,50 +199,72 @@ export default function DashboardPage() {
         counts.low++;
       }
     });
-    return Object.entries(counts).map(([name, value]) => ({ name, value }));
-  }, [incidents]);
+    return Object.entries(counts)
+      .filter(([, value]) => value > 0)
+      .map(([name, value]) => ({ name, value }));
+  }, [filteredIncidents]);
 
   const attackTypeData = useMemo(() => {
     const counts: Record<string, number> = {};
-    incidents.forEach(i => {
+    filteredIncidents.forEach(i => {
       const label = i.label || 'Unknown';
       counts[label] = (counts[label] || 0) + 1;
     });
     return Object.entries(counts).map(([name, value]) => ({ name, value }));
-  }, [incidents]);
+  }, [filteredIncidents]);
 
-  const riskDistributionData = useMemo(() => {
-    const buckets = ['0-20', '21-40', '41-60', '61-80', '81-100'];
-    const counts = buckets.map(() => 0);
-    incidents.forEach(i => {
-      const idx = Math.min(4, Math.floor((i.anomaly_score ?? 0) / 20));
-      counts[idx]++;
+  const analystData = useMemo(() => {
+    const ALL_ANALYSTS = ['Sahil', 'Aabaan', 'Tyler', 'Johnny Silverhand', 'Basma'];
+    const counts: Record<string, number> = {};
+    ALL_ANALYSTS.forEach(a => { counts[a] = 0; });
+    filteredIncidents.forEach(i => {
+      if (i.status === 'resolved' && i.assigned_to) {
+        if (counts[i.assigned_to] !== undefined) {
+          counts[i.assigned_to]++;
+        } else {
+          counts[i.assigned_to] = 1;
+        }
+      }
     });
-    return buckets.map((name, i) => ({ name, count: counts[i] }));
-  }, [incidents]);
+    return Object.entries(counts)
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [filteredIncidents]);
+
+  const topIPsData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    filteredIncidents.forEach(i => {
+      if (i.source_ip) counts[i.source_ip] = (counts[i.source_ip] || 0) + 1;
+    });
+    return Object.entries(counts)
+      .map(([ip, count]) => ({ ip, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+  }, [filteredIncidents]);
 
   const hourlyData = useMemo(() => {
     const hours = Array.from({ length: 24 }, (_, i) => ({ hour: i, count: 0 }));
-    incidents.forEach(i => {
+    filteredIncidents.forEach(i => {
       if (i.hour_of_day >= 0 && i.hour_of_day < 24) {
         hours[i.hour_of_day].count++;
       }
     });
     return hours;
-  }, [incidents]);
+  }, [filteredIncidents]);
 
-  const handleIPClick = useCallback(async (ip: string, incident: Incident) => {
-    setSelectedIncident(incident);
-    setSelectedIPInfo(null);
-    
+  const handleIPClick = useCallback(async (ip: string, _incident: Incident) => {
+    if (!ip) return;
+    setSelectedIPDetail({ ip, info: null, loading: true });
     try {
       const ipInfo = await lookupIPFullInfo(ip);
-      if (ipInfo && !('error' in ipInfo)) {
-        setSelectedIPInfo(ipInfo);
-      }
-    } catch (err) {
-      console.error('Failed to lookup IP:', err);
+      setSelectedIPDetail({ ip, info: ipInfo as IPInfo | null, loading: false });
+    } catch {
+      setSelectedIPDetail({ ip, info: null, loading: false });
     }
+  }, []);
+
+  const handleIncidentClick = useCallback((incident: Incident) => {
+    setSelectedIncident(incident);
   }, []);
 
   const handleLogout = useCallback(() => {
@@ -153,22 +275,73 @@ export default function DashboardPage() {
   const handleStatusChange = useCallback(async (incidentId: string, status: string) => {
     console.log('Updating status:', incidentId, status);
     try {
-      await updateIncidentStatus(incidentId, status);
-      setIncidents(prev => prev.map(inc => 
-        String(inc._id) === incidentId ? { ...inc, status: status as Incident['status'] } : inc
-      ));
-    } catch (err) {
+      const updated = await updateIncidentStatus(incidentId, status);
+      setIncidents(prev => prev.map(inc => {
+        if (String(inc._id) !== incidentId) return inc;
+        return updated
+          ? { ...inc, ...updated }
+          : { ...inc, status: status as Incident['status'], updated_at: new Date().toISOString() };
+      }));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update status';
+      alert(msg);
       console.error('Failed to update status:', err);
     }
   }, []);
 
-  const handleAssigneeChange = useCallback(async (incidentId: string, assignedTo: string) => {
-    console.log('Updating assignee:', incidentId, assignedTo);
+  const handleOpenManageSidebar = useCallback((incident: Incident, status: 'resolved') => {
+    setManageSidebarIncident({ incident, status });
+  }, []);
+
+  const handleManageIncidentConfirm = useCallback(async (incidentId: string, payload: ManageIncidentPayload) => {
     try {
-      await updateIncidentAssignee(incidentId, assignedTo);
-      setIncidents(prev => prev.map(inc => 
-        String(inc._id) === incidentId ? { ...inc, assigned_to: assignedTo } : inc
-      ));
+      const result = await manageIncident(incidentId, payload);
+      if (result.success && result.data) {
+        setIncidents(prev => prev.map(inc =>
+          String(inc._id) === incidentId ? { ...inc, ...result.data } : inc
+        ));
+      } else {
+        // Optimistic fallback
+        setIncidents(prev => prev.map(inc =>
+          String(inc._id) === incidentId
+            ? { ...inc, status: payload.status as Incident['status'], updated_at: new Date().toISOString(), ...payload }
+            : inc
+        ));
+      }
+      setManageSidebarIncident(null);
+    } catch (err) {
+      console.error('Failed to manage incident:', err);
+    }
+  }, []);
+
+  const handleAssigneeChange = useCallback(async (incidentId: string, assignedTo: string) => {
+    // Optimistic update immediately — treat null/undefined status as 'new'
+    setIncidents(prev => prev.map(inc => {
+      if (String(inc._id) !== incidentId) return inc;
+      const currentStatus = inc.status || 'new';
+      const newStatus =
+        assignedTo && currentStatus === 'new' ? 'active' :
+        !assignedTo && currentStatus === 'active' ? 'new' :
+        currentStatus;
+      return { ...inc, assigned_to: assignedTo, status: newStatus as Incident['status'], updated_at: new Date().toISOString() };
+    }));
+    try {
+      const updated = await updateIncidentAssignee(incidentId, assignedTo);
+      // Reconcile with server — preserve promoted status if backend returns null status
+      if (updated) {
+        setIncidents(prev => prev.map(inc => {
+          if (String(inc._id) !== incidentId) return inc;
+          const merged = { ...inc, ...updated };
+          // If backend returned null/undefined status, keep our computed status
+          if (!merged.status) {
+            const currentStatus = inc.status || 'new';
+            merged.status = (assignedTo && currentStatus === 'new' ? 'active' :
+              !assignedTo && currentStatus === 'active' ? 'new' :
+              currentStatus) as Incident['status'];
+          }
+          return merged;
+        }));
+      }
     } catch (err) {
       console.error('Failed to update assignee:', err);
     }
@@ -176,8 +349,8 @@ export default function DashboardPage() {
 
   const closeModal = useCallback(() => {
     setSelectedIncident(null);
-    setSelectedIPInfo(null);
-  }, []);
+    setSelectedIPDetail(null);
+  }, []); void closeModal;
 
   return (
     <div className="siem-dashboard">
@@ -208,45 +381,84 @@ export default function DashboardPage() {
             <MessageSquare size={16} />
             <span>AI Assistant</span>
           </button>
-          <select 
-            className="time-filter-select"
-            value={timeFilter}
-            onChange={(e) => setTimeFilter(e.target.value)}
+
+          {/* Refresh button */}
+          <button
+            className="header-action-btn"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            title="Refresh data"
           >
-            <option value="all">All Time</option>
-            <option value="30m">Last 30 min</option>
-            <option value="1h">Last 1 hour</option>
-            <option value="4h">Last 4 hours</option>
-            <option value="24h">Last 24 hours</option>
-            <option value="48h">Last 48 hours</option>
-            <option value="72h">Last 3 days</option>
-            <option value="7d">Last 7 days</option>
-            <option value="14d">Last 14 days</option>
-            <option value="30d">Last 30 days</option>
-          </select>
-          <input 
-            type="date" 
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            className="date-input"
-            placeholder="Filter by Date"
-          />
-          <span className="time-range-label">From:</span>
-          <input 
-            type="time" 
-            value={timeRangeStart}
-            onChange={(e) => setTimeRangeStart(e.target.value)}
-            className="time-input"
-            placeholder="Start"
-          />
-          <span className="time-range-label">To:</span>
-          <input 
-            type="time" 
-            value={timeRangeEnd}
-            onChange={(e) => setTimeRangeEnd(e.target.value)}
-            className="time-input"
-            placeholder="End"
-          />
+            <RefreshCw size={14} className={isRefreshing ? 'spin-icon' : ''} />
+            <span>Refresh</span>
+          </button>
+
+          {/* Time Range dropdown */}
+          <div className="time-range-wrapper" ref={timeDropdownRef}>
+            <button
+              className="time-range-btn"
+              onClick={() => { setShowTimeDropdown(v => !v); setShowCustomPicker(false); }}
+            >
+              <Clock size={13} />
+              <span>{timeFilterLabel}</span>
+              <ChevronDown size={12} className={showTimeDropdown ? 'chevron-open' : ''} />
+            </button>
+
+            {showTimeDropdown && (
+              <div className="time-range-dropdown">
+                {TIME_PRESETS.filter(p => p.value !== 'custom').map(preset => (
+                  <button
+                    key={preset.value}
+                    className={`time-preset-item ${timeFilter === preset.value ? 'active' : ''}`}
+                    onClick={() => {
+                      setTimeFilter(preset.value);
+                      setShowTimeDropdown(false);
+                      setShowCustomPicker(false);
+                    }}
+                  >
+                    {timeFilter === preset.value && <span className="preset-check">✓</span>}
+                    {preset.label}
+                  </button>
+                ))}
+                <div className="time-dropdown-divider" />
+                <button
+                  className={`time-preset-item ${timeFilter === 'custom' ? 'active' : ''}`}
+                  onClick={() => setShowCustomPicker(v => !v)}
+                >
+                  <Calendar size={12} />
+                  Custom range
+                  {timeFilter === 'custom' && <span className="preset-check">✓</span>}
+                </button>
+                {showCustomPicker && (
+                  <div className="custom-date-picker">
+                    <div className="custom-date-row">
+                      <label>From</label>
+                      <input type="datetime-local" value={customFrom} onChange={e => setCustomFrom(e.target.value)} className="custom-date-input" />
+                    </div>
+                    <div className="custom-date-row">
+                      <label>To</label>
+                      <input type="datetime-local" value={customTo} onChange={e => setCustomTo(e.target.value)} className="custom-date-input" />
+                    </div>
+                    <div className="custom-date-actions">
+                      <button className="custom-date-cancel" onClick={() => { setShowCustomPicker(false); setShowTimeDropdown(false); }}>Cancel</button>
+                      <button
+                        className="custom-date-apply"
+                        onClick={() => {
+                          setTimeFilter('custom');
+                          setShowCustomPicker(false);
+                          setShowTimeDropdown(false);
+                        }}
+                        disabled={!customFrom || !customTo}
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
            <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
              <span>Sign Out</span>
            </button>
@@ -294,23 +506,31 @@ export default function DashboardPage() {
               stats={stats}
               severityData={severityData}
               attackTypeData={attackTypeData}
-              riskDistributionData={riskDistributionData}
-              hourlyData={hourlyData}
-              totalIncidents={totalCount ?? incidents.length}
+              analystData={analystData}
+              topIPsData={topIPsData}
+              totalIncidents={filteredIncidents.length}
             />
 
             <ThreatIntelPanel
               threatIntel={paginatedThreatIntel}
+              allThreatIntel={filteredThreatIntel}
               threatPage={threatPage}
               threatTotalPages={threatTotalPages}
               setThreatPage={setThreatPage}
+              incidents={filteredIncidents}
+              onIncidentClick={(incident) => { setSelectedIncident(incident); }}
+              onStatusChange={handleStatusChange}
+              onAssigneeChange={handleAssigneeChange}
+              onManageIncident={handleOpenManageSidebar}
             />
 
             <IncidentsTable
-              incidents={incidents}
+              incidents={filteredIncidents}
               onIPClick={handleIPClick}
+              onIncidentClick={handleIncidentClick}
               onStatusChange={handleStatusChange}
               onAssigneeChange={handleAssigneeChange}
+              onManageIncident={handleOpenManageSidebar}
             />
           </>
         )}
@@ -319,8 +539,30 @@ export default function DashboardPage() {
       {selectedIncident && (
         <IncidentModal
           incident={selectedIncident}
-          ipInfo={selectedIPInfo}
-          onClose={closeModal}
+          onClose={() => setSelectedIncident(null)}
+          onIPClick={(ip) => {
+            setSelectedIncident(null);
+            handleIPClick(ip, selectedIncident);
+          }}
+        />
+      )}
+
+      {selectedIPDetail && (
+        <IPDetailModal
+          ip={selectedIPDetail.ip}
+          info={selectedIPDetail.info}
+          loading={selectedIPDetail.loading}
+          onClose={() => setSelectedIPDetail(null)}
+          onBlocked={() => setSelectedIPDetail(d => d ? { ...d, info: d.info ? { ...d.info, status: 'Blocked' } : null } : null)}
+        />
+      )}
+
+      {manageSidebarIncident && (
+        <ManageIncidentSidebar
+          incident={manageSidebarIncident.incident}
+          initialStatus={manageSidebarIncident.status}
+          onConfirm={handleManageIncidentConfirm}
+          onCancel={() => setManageSidebarIncident(null)}
         />
       )}
     </div>

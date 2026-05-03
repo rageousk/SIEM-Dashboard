@@ -55,11 +55,24 @@ export interface IPInfo {
   risk_score?: number;
   threat_type?: string | string[];
   last_reported?: string;
+  status?: string;
+  // Rich fields from ip_reputation_db.json
+  description?: string;
+  category?: string;
+  is_internal?: boolean;
+  last_seen?: string;
+  mitre_attack?: {
+    technique_id?: string;
+    technique_name?: string;
+    tactic?: string;
+    reference_url?: string;
+  } | null;
 }
 
 export interface Incident {
   _id?: string;
   incident_id?: string;
+  incident_name?: string;
   timestamp?: string;
   source_ip: string;
   dest_ip: string;
@@ -86,12 +99,20 @@ export interface Incident {
   severity?: string;
   status?: 'new' | 'active' | 'resolved' | 'closed';
   assigned_to?: string;
+  comment?: string;
+  classification?: string;
+  tags?: string[];
+  resolution?: string;
+  resolution_reason?: string;
+  resolved_by?: string;
+  resolved_at?: string;
   ip_country?: string;
   ip_city?: string;
   ip_location?: { city?: string; country?: string; latitude?: number; longitude?: number };
   ip_isp?: string;
   dest_ip_country?: string;
   dest_ip_city?: string;
+  updated_at?: string;
 }
 
 export async function healthCheck(): Promise<{ status: string; model_loaded: boolean }> {
@@ -131,22 +152,14 @@ export async function lookupIP(ip: string): Promise<IPInfo | { error: string } |
   }
 }
 
-export async function lookupIPFullInfo(ip: string): Promise<{
-  ip: string;
-  country?: string;
-  city?: string;
-  location?: { city?: string; country?: string; latitude?: number; longitude?: number };
-  isp?: string;
-  risk_score?: number;
-  threat_type?: string;
-  [key: string]: any;
-} | null> {
+export async function lookupIPFullInfo(ip: string): Promise<IPInfo | null> {
   try {
-    const res = await fetchWithAuth(`${SCORING_API}/api/ip-info/${encodeURIComponent(ip)}`);
-    if (!res.ok) {
-      return null;
-    }
-    return await res.json();
+    const res = await fetch(`${SCORING_API}/api/ip-info/${encodeURIComponent(ip)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    // If backend returned an error object instead of IP data, treat as not found
+    if (data && data.success === false) return null;
+    return data as IPInfo;
   } catch {
     return null;
   }
@@ -174,7 +187,7 @@ export async function fetchThreatIntel(): Promise<IPInfo[]> {
   return Array.isArray(response) ? response : (response.data || response || []);
 }
 
-export async function updateIncidentStatus(incidentId: string, status: string, assignedTo?: string): Promise<void> {
+export async function updateIncidentStatus(incidentId: string, status: string, assignedTo?: string): Promise<Incident | null> {
   const body: Record<string, string> = { status };
   if (assignedTo !== undefined) {
     body.assigned_to = assignedTo;
@@ -189,9 +202,78 @@ export async function updateIncidentStatus(incidentId: string, status: string, a
     console.error('Status update error:', error);
     throw new Error(error.error || error.message || "Failed to update incident");
   }
+  const json = await res.json();
+  return json.data || null;
 }
 
-export async function updateIncidentAssignee(incidentId: string, assignedTo: string): Promise<void> {
-  // Use status endpoint which also supports assigned_to
-  await updateIncidentStatus(incidentId, '', assignedTo);
+export async function updateIncidentAssignee(incidentId: string, assignedTo: string): Promise<Incident | null> {
+  // Send only assigned_to — backend auto-promotes new→active when assigning
+  const res = await fetchWithAuth(`${SCORING_API}/api/incidents/${incidentId}/status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ assigned_to: assignedTo }),
+  });
+  if (!res.ok) {
+    const error = await res.json();
+    throw new Error(error.error || error.message || "Failed to update assignee");
+  }
+  const json = await res.json();
+  return json.data || null;
+}
+
+export async function sendChatMessage(
+  message: string,
+  incidentContext?: object
+): Promise<{ success: boolean; message: string; error?: string }> {
+  const res = await fetchWithAuth(`${SCORING_API}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, incident_context: incidentContext }),
+  });
+  return res.json();
+}
+
+export async function blockIP(
+  ip: string,
+  blockedBy = 'Analyst',
+  blockedReason = 'Blocked by analyst'
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  const res = await fetchWithAuth(`${SCORING_API}/api/threat/${encodeURIComponent(ip)}/block`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ blocked_by: blockedBy, blocked_reason: blockedReason }),
+  });
+  return res.json();
+}
+
+export async function unblockIP(ip: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  const res = await fetchWithAuth(`${SCORING_API}/api/threat/${encodeURIComponent(ip)}/unblock`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  return res.json();
+}
+
+export interface ManageIncidentPayload {
+  status: string;
+  incident_name?: string;
+  severity?: string;
+  assigned_to?: string;
+  tags?: string[];
+  comment?: string;
+  classification?: string;
+  resolution?: string;
+  resolved_by?: string;
+}
+
+export async function manageIncident(
+  incidentId: string,
+  payload: ManageIncidentPayload
+): Promise<{ success: boolean; data?: Incident; message?: string; error?: string }> {
+  const res = await fetchWithAuth(`${SCORING_API}/api/incidents/${incidentId}/close`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
 }
