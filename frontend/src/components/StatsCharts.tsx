@@ -3,6 +3,7 @@ import {
   PieChart, Pie, Cell, LineChart, Line
 } from 'recharts';
 import { AlertTriangle, TrendingUp, Shield, Zap, XCircle } from 'lucide-react';
+import { useState, useEffect } from 'react';
 
 interface StatsChartsProps {
   stats: {
@@ -37,6 +38,24 @@ const LABEL_COLORS: Record<string, string> = {
 };
 
 export function StatsCharts({ stats, severityData, attackTypeData, riskDistributionData, hourlyData, totalIncidents }: StatsChartsProps) {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    return (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'dark';
+  });
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      const newTheme = document.documentElement.getAttribute('data-theme') as 'light' | 'dark' || 'dark';
+      setTheme(newTheme);
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+
+  const chartTextColor = theme === 'light' ? '#1e293b' : '#e2e8f0';
+  const chartMutedColor = theme === 'light' ? '#64748b' : '#7f8ea3';
+  const tooltipBg = theme === 'light' ? 'rgba(255, 255, 255, 0.95)' : 'rgba(8, 15, 30, 0.95)';
+  const tooltipBorder = theme === 'light' ? 'rgba(2, 132, 199, 0.2)' : 'rgba(0, 212, 255, 0.2)';
+
   const total = totalIncidents || severityData.reduce((sum, item) => sum + item.value, 0);
   return (
     <>
@@ -104,7 +123,7 @@ export function StatsCharts({ stats, severityData, attackTypeData, riskDistribut
                   <span style={{ color: SEVERITY_COLORS[item.name], fontWeight: 500 }}>
                     {item.name}
                   </span>
-                  <span style={{ color: '#e2e8f0' }}>
+                  <span style={{ color: chartTextColor }}>
                     {item.value} ({Math.round(item.value / total * 100)}%)
                   </span>
                 </div>
@@ -128,12 +147,13 @@ export function StatsCharts({ stats, severityData, attackTypeData, riskDistribut
                   </Pie>
                   <Tooltip
                     contentStyle={{
-                      background: 'rgba(8,15,30,0.95)',
-                      border: '1px solid rgba(0,212,255,0.2)',
+                      background: tooltipBg,
+                      border: `1px solid ${tooltipBorder}`,
                       borderRadius: '8px',
+                      color: chartTextColor,
                     }}
                     formatter={(value) => [value, 'value']}
-                    itemStyle={{ color: '#e2e8f0' }}
+                    itemStyle={{ color: chartTextColor }}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -146,14 +166,14 @@ export function StatsCharts({ stats, severityData, attackTypeData, riskDistribut
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={attackTypeData} layout="vertical">
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,212,255,0.1)" />
-              <XAxis type="number" stroke="#7f8ea3" fontSize={11} />
-              <YAxis type="category" dataKey="name" stroke="#7f8ea3" fontSize={11} width={100} />
+              <XAxis type="number" stroke={chartMutedColor} fontSize={11} />
+              <YAxis type="category" dataKey="name" stroke={chartMutedColor} fontSize={11} width={100} />
               <Tooltip
                 contentStyle={{
-                  background: 'rgba(8,15,30,0.95)',
-                  border: '1px solid rgba(0,212,255,0.2)',
+                  background: tooltipBg,
+                  border: `1px solid ${tooltipBorder}`,
                   borderRadius: '8px',
-                  color: '#e2e8f0'
+                  color: chartTextColor
                 }}
               />
               <Bar dataKey="value" fill="#00d4ff" radius={[0, 4, 4, 0]}>
@@ -170,14 +190,14 @@ export function StatsCharts({ stats, severityData, attackTypeData, riskDistribut
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={riskDistributionData}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,212,255,0.1)" />
-              <XAxis dataKey="name" stroke="#7f8ea3" fontSize={11} />
-              <YAxis stroke="#7f8ea3" fontSize={11} />
+              <XAxis dataKey="name" stroke={chartMutedColor} fontSize={11} />
+              <YAxis stroke={chartMutedColor} fontSize={11} />
               <Tooltip
                 contentStyle={{
-                  background: 'rgba(8,15,30,0.95)',
-                  border: '1px solid rgba(0,212,255,0.2)',
+                  background: tooltipBg,
+                  border: `1px solid ${tooltipBorder}`,
                   borderRadius: '8px',
-                  color: '#e2e8f0'
+                  color: chartTextColor
                 }}
               />
               <Bar dataKey="count" fill="#00d4ff" radius={[4, 4, 0, 0]} />
@@ -190,14 +210,14 @@ export function StatsCharts({ stats, severityData, attackTypeData, riskDistribut
           <ResponsiveContainer width="100%" height={200}>
             <LineChart data={hourlyData}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,212,255,0.1)" />
-              <XAxis dataKey="hour" stroke="#7f8ea3" fontSize={11} />
-              <YAxis stroke="#7f8ea3" fontSize={11} />
+              <XAxis dataKey="hour" stroke={chartMutedColor} fontSize={11} />
+              <YAxis stroke={chartMutedColor} fontSize={11} />
               <Tooltip
                 contentStyle={{
-                  background: 'rgba(8,15,30,0.95)',
-                  border: '1px solid rgba(0,212,255,0.2)',
+                  background: tooltipBg,
+                  border: `1px solid ${tooltipBorder}`,
                   borderRadius: '8px',
-                  color: '#e2e8f0'
+                  color: chartTextColor
                 }}
               />
               <Line type="monotone" dataKey="count" stroke="#00d4ff" strokeWidth={2} dot={false} />

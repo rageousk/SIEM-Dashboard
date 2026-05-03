@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare } from 'lucide-react';
-import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo } from '../services/api';
+import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare, Sun, Moon } from 'lucide-react';
+import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee } from '../services/api';
 import { logoutUser } from '../services/auth';
 import type { Incident, IPInfo } from '../services/api';
 import { StatsCharts } from '../components/StatsCharts';
@@ -10,17 +10,18 @@ import { IncidentsTable } from '../components/IncidentsTable';
 import { IncidentModal } from '../components/IncidentModal';
 import './DashboardPage.css';
 
-function deriveSeverity(riskScore: number): string {
-  if (riskScore >= 75) return 'critical';
-  if (riskScore >= 50) return 'high';
-  if (riskScore >= 30) return 'medium';
-  return 'low';
-}
-
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    return (localStorage.getItem('theme') as 'light' | 'dark') || 'dark';
+  });
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('theme', theme);
+  }, [theme]);
+  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   const [threatIntel, setThreatIntel] = useState<IPInfo[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
   const [selectedIPInfo, setSelectedIPInfo] = useState<IPInfo | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -28,6 +29,10 @@ export default function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [threatPage, setThreatPage] = useState(1);
+  const [timeFilter, setTimeFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('');
+  const [timeRangeStart, setTimeRangeStart] = useState('');
+  const [timeRangeEnd, setTimeRangeEnd] = useState('');
   const THREAT_PAGE_SIZE = 7;
 
   useEffect(() => {
@@ -57,6 +62,13 @@ export default function DashboardPage() {
     }
     loadData();
   }, []);
+
+  const deriveSeverity = (score: number): string => {
+    if (score >= 75) return 'critical';
+    if (score >= 50) return 'high';
+    if (score >= 25) return 'medium';
+    return 'low';
+  };
 
   const threatTotalPages = Math.ceil(threatIntel.length / THREAT_PAGE_SIZE);
   const paginatedThreatIntel = useMemo(() => {
@@ -138,6 +150,30 @@ export default function DashboardPage() {
     navigate('/login');
   }, [navigate]);
 
+  const handleStatusChange = useCallback(async (incidentId: string, status: string) => {
+    console.log('Updating status:', incidentId, status);
+    try {
+      await updateIncidentStatus(incidentId, status);
+      setIncidents(prev => prev.map(inc => 
+        String(inc._id) === incidentId ? { ...inc, status: status as Incident['status'] } : inc
+      ));
+    } catch (err) {
+      console.error('Failed to update status:', err);
+    }
+  }, []);
+
+  const handleAssigneeChange = useCallback(async (incidentId: string, assignedTo: string) => {
+    console.log('Updating assignee:', incidentId, assignedTo);
+    try {
+      await updateIncidentAssignee(incidentId, assignedTo);
+      setIncidents(prev => prev.map(inc => 
+        String(inc._id) === incidentId ? { ...inc, assigned_to: assignedTo } : inc
+      ));
+    } catch (err) {
+      console.error('Failed to update assignee:', err);
+    }
+  }, []);
+
   const closeModal = useCallback(() => {
     setSelectedIncident(null);
     setSelectedIPInfo(null);
@@ -172,10 +208,53 @@ export default function DashboardPage() {
             <MessageSquare size={16} />
             <span>AI Assistant</span>
           </button>
-          <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
-            <span>Sign Out</span>
-          </button>
-          <div className="info-pill">
+          <select 
+            className="time-filter-select"
+            value={timeFilter}
+            onChange={(e) => setTimeFilter(e.target.value)}
+          >
+            <option value="all">All Time</option>
+            <option value="30m">Last 30 min</option>
+            <option value="1h">Last 1 hour</option>
+            <option value="4h">Last 4 hours</option>
+            <option value="24h">Last 24 hours</option>
+            <option value="48h">Last 48 hours</option>
+            <option value="72h">Last 3 days</option>
+            <option value="7d">Last 7 days</option>
+            <option value="14d">Last 14 days</option>
+            <option value="30d">Last 30 days</option>
+          </select>
+          <input 
+            type="date" 
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            className="date-input"
+            placeholder="Filter by Date"
+          />
+          <span className="time-range-label">From:</span>
+          <input 
+            type="time" 
+            value={timeRangeStart}
+            onChange={(e) => setTimeRangeStart(e.target.value)}
+            className="time-input"
+            placeholder="Start"
+          />
+          <span className="time-range-label">To:</span>
+          <input 
+            type="time" 
+            value={timeRangeEnd}
+            onChange={(e) => setTimeRangeEnd(e.target.value)}
+            className="time-input"
+            placeholder="End"
+          />
+           <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
+             <span>Sign Out</span>
+           </button>
+           <button className="theme-toggle-btn" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+             <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+           </button>
+           <div className="info-pill">
             <span className="pill-dot" />
             LIVE
           </div>
@@ -230,6 +309,8 @@ export default function DashboardPage() {
             <IncidentsTable
               incidents={incidents}
               onIPClick={handleIPClick}
+              onStatusChange={handleStatusChange}
+              onAssigneeChange={handleAssigneeChange}
             />
           </>
         )}

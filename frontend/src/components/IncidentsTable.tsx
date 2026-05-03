@@ -5,6 +5,8 @@ import type { Incident } from '../services/api';
 interface IncidentsTableProps {
   incidents: Incident[];
   onIPClick: (ip: string, incident: Incident) => void;
+  onStatusChange?: (incidentId: string, status: string) => void;
+  onAssigneeChange?: (incidentId: string, assignedTo: string) => void;
 }
 
 const LABEL_COLORS: Record<string, string> = {
@@ -14,7 +16,7 @@ const LABEL_COLORS: Record<string, string> = {
   'Port Scan': '#69db7c',
   'After Hours': '#74c0fc',
   'Beaconing': '#da77f2',
-  'Normal': '#868e96',
+  'Normal': '#808080',
 };
 
 function deriveSeverity(riskScore: number): string {
@@ -32,7 +34,7 @@ function formatBytes(bytes: number): string {
 
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100];
 
-export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
+export function IncidentsTable({ incidents, onIPClick, onStatusChange, onAssigneeChange }: IncidentsTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [sortField, setSortField] = useState<keyof Incident>('priority_score');
@@ -42,19 +44,21 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
   const [pageSize, setPageSize] = useState(25);
 
   const tableColumns: { key: keyof Incident; label: string; width?: string }[] = [
+    { key: 'incident_id', label: 'Incident ID', width: '180px' },
+    { key: 'timestamp', label: 'Date', width: '120px' },
+    { key: 'hour_of_day', label: 'Time', width: '80px' },
     { key: 'severity', label: 'Severity', width: '100px' },
+    { key: 'status', label: 'Status', width: '90px' },
     { key: 'priority_score', label: 'Priority', width: '90px' },
     { key: 'anomaly_score', label: 'Risk', width: '80px' },
-    { key: 'label', label: 'Attack Type', width: '140px' },
+    { key: 'label', label: 'Attack Type', width: '120px' },
     { key: 'source_ip', label: 'Source IP', width: '130px' },
-    { key: 'ip_country', label: 'Location', width: '120px' },
-    { key: 'role', label: 'Role', width: '100px' },
+    { key: 'ip_country', label: 'Location', width: '100px' },
+    { key: 'assigned_to', label: 'Assigned To', width: '110px' },
     { key: 'user', label: 'User', width: '100px' },
     { key: 'privilege', label: 'Privilege', width: '100px' },
     { key: 'failed_login_count_1min', label: 'Failed Logins', width: '110px' },
     { key: 'bytes_out_sum_10min', label: 'Bytes Out', width: '100px' },
-    { key: 'connection_count_1min', label: 'Connections', width: '100px' },
-    { key: 'hour_of_day', label: 'Hour', width: '70px' },
     { key: 'threat_flags', label: 'Flags', width: '70px' },
   ];
 
@@ -70,24 +74,68 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
       );
     }
 
-    Object.entries(filters).forEach(([key, value]) => {
+Object.entries(filters).forEach(([key, value]) => {
       if (value) {
-        result = result.filter(inc =>
-          String(inc[key as keyof Incident]).toLowerCase().includes(value.toLowerCase())
-        );
+        if (key === 'timestamp') {
+          result = result.filter(inc => {
+            const dateStr = inc.timestamp ? new Date(inc.timestamp).toLocaleDateString() : '';
+            return dateStr.includes(value.toLowerCase());
+          });
+        } else if (key === 'hour_of_day') {
+          result = result.filter(inc => {
+            const timeStr = inc.timestamp ? new Date(inc.timestamp).toLocaleTimeString() : '';
+            return timeStr.includes(value);
+          });
+        } else if (key === 'ip_country') {
+          result = result.filter(inc => {
+            const city = inc.ip_location?.city || inc.ip_city;
+            const country = inc.ip_location?.country || inc.ip_country;
+            const combined = `${city || ''} ${country || ''}`.toLowerCase();
+            return combined.includes(value.toLowerCase());
+          });
+        } else if (key === 'incident_id') {
+          result = result.filter(inc =>
+            String(inc._id || '').toLowerCase().includes(value.toLowerCase())
+          );
+        } else {
+          result = result.filter(inc =>
+            String(inc[key as keyof Incident] || '').toLowerCase().includes(value.toLowerCase())
+          );
+        }
       }
     });
 
+const getLocationSortValue = (inc: Incident) => {
+      const city = inc.ip_location?.city || inc.ip_city || '';
+      const country = inc.ip_location?.country || inc.ip_country || '';
+      return `${city} ${country}`.toLowerCase();
+    };
+
     result.sort((a, b) => {
-      const aVal = a[sortField];
-      const bVal = b[sortField];
-      if (aVal === undefined || bVal === undefined) return 0;
+      let aVal: string | number | boolean | undefined;
+      let bVal: string | number | boolean | undefined;
+      
+      if (sortField === 'ip_country') {
+        aVal = getLocationSortValue(a);
+        bVal = getLocationSortValue(b);
+      } else {
+        const rawA = a[sortField];
+        const rawB = b[sortField];
+        aVal = typeof rawA === 'object' ? JSON.stringify(rawA) : rawA;
+        bVal = typeof rawB === 'object' ? JSON.stringify(rawB) : rawB;
+      }
+      
+      if (aVal === undefined || aVal === null || aVal === '') aVal = '';
+      if (bVal === undefined || bVal === null || bVal === '') bVal = '';
+      
       if (typeof aVal === 'number' && typeof bVal === 'number') {
         return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
       }
+      const aStr = String(aVal);
+      const bStr = String(bVal);
       return sortDirection === 'asc'
-        ? String(aVal).localeCompare(String(bVal))
-        : String(bVal).localeCompare(String(aVal));
+        ? aStr.localeCompare(bStr)
+        : bStr.localeCompare(aStr);
     });
 
     return result;
@@ -100,7 +148,8 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
   }, [filteredAndSortedIncidents, currentPage, pageSize]);
 
   const handleSort = (field: keyof Incident) => {
-    if (sortField === field) {
+    const sortKey = field === 'ip_country' ? 'ip_country' : field;
+    if (sortField === sortKey) {
       setSortDirection(d => d === 'asc' ? 'desc' : 'asc');
     } else {
       setSortField(field);
@@ -168,7 +217,7 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
 
       <div className="table-wrapper">
         <table className="incidents-table">
-          <thead>
+          <thead className='table-header' >
             <tr>
               {tableColumns.map(col => (
                 <th
@@ -188,7 +237,35 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
           <tbody>
             {paginatedIncidents.map((incident, idx) => (
               <tr key={idx} className={`severity-row-${incident.severity || 'low'}`}>
+                <td className="incident-id-cell">
+                  {incident.incident_id || '-'}
+                </td>
+                <td className="datetime-cell">
+                  {incident.timestamp 
+                    ? new Date(incident.timestamp).toLocaleDateString() 
+                    : '-'}
+                </td>
+                <td className="datetime-cell">
+                  {incident.timestamp 
+                    ? new Date(incident.timestamp).toLocaleTimeString() 
+                    : '-'}
+                </td>
                 <td>{renderSeverityBadge(incident.severity, incident.anomaly_score)}</td>
+                <td>
+                  <select 
+                    className={`status-select status-${incident.status || 'new'}`}
+                    value={incident.status || 'new'}
+                    onChange={(e) => {
+                      console.log('Status change:', incident._id, e.target.value);
+                      onStatusChange?.(String(incident._id), e.target.value);
+                    }}
+                  >
+                    <option value="new">New</option>
+                    <option value="active">Active</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                </td>
                 <td>
                   <span className={`priority-badge priority-${incident.priority_score >= 80 ? 'high' : incident.priority_score >= 50 ? 'medium' : 'low'}`}>
                     {incident.priority_score ?? 'N/A'}
@@ -218,11 +295,29 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
                   {incident.source_ip || 'N/A'}
                 </td>
                 <td>
-                  {incident.ip_city || incident.ip_country 
-                    ? `${incident.ip_city ? incident.ip_city + ', ' : ''}${incident.ip_country || ''}`
-                    : '-'}
+                  {(() => {
+                    const city = incident.ip_location?.city || incident.ip_city;
+                    const country = incident.ip_location?.country || incident.ip_country;
+                    if (city || country) {
+                      return `${city || ''}${city && country ? ', ' : ''}${country || ''}`;
+                    }
+                    return '-';
+                  })()}
                 </td>
-                <td>{incident.role || 'N/A'}</td>
+                <td>
+                  <select 
+                    className="assignee-select"
+                    value={incident.assigned_to || ''}
+                    onChange={(e) => onAssigneeChange?.(incident._id || '', e.target.value)}
+                  >
+                    <option value="">Unassigned</option>
+                    <option value="Sahil">Sahil</option>
+                    <option value="Aabaan">Aabaan</option>
+                    <option value="Tyler">Tyler</option>
+                    <option value="Johnny Silverhand">Johnny Silverhand</option>
+                    <option value="Basma">Basma</option>
+                  </select>
+                </td>
                 <td>{incident.user || 'N/A'}</td>
                 <td>
                   <span className={`privilege-badge privilege-${(incident.privilege || 'unknown').toLowerCase()}`}>
@@ -231,8 +326,6 @@ export function IncidentsTable({ incidents, onIPClick }: IncidentsTableProps) {
                 </td>
                 <td className="number-cell">{incident.failed_login_count_1min ?? 0}</td>
                 <td className="number-cell">{formatBytes(incident.bytes_out_sum_10min ?? 0)}</td>
-                <td className="number-cell">{incident.connection_count_1min ?? 0}</td>
-                <td className="number-cell">{incident.hour_of_day ?? 0}:00</td>
                 <td className="number-cell">{incident.threat_flags ?? 0}</td>
               </tr>
             ))}
