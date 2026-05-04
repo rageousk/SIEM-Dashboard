@@ -6,7 +6,7 @@ from datetime import datetime
 from flask_jwt_extended import JWTManager
 
 from .config import apply_openapi_config
-from .extensions import api
+from .extensions import api, limiter
 from .routes import ALL_BLUEPRINTS
 from .auth import auth_bp, init_auth
 
@@ -89,6 +89,11 @@ def create_app():
     # JWT SETUP
     # -------------------------
     JWTManager(app)
+    
+    # -------------------------
+    # Rate limiter
+    # -------------------------
+    limiter.init_app(app)  # add after JWTManager(app)
 
     # -------------------------
     # AUTH SETUP (Google OAuth + email login)
