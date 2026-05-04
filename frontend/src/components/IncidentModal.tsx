@@ -1,12 +1,70 @@
 ﻿import { useState, useRef, useEffect } from 'react';
-import { X, CheckCircle, XCircle, ShieldOff, Shield, Send, Loader2, MessageSquare, FileText } from 'lucide-react';
+import { X, CheckCircle, XCircle, Send, Loader2, MessageSquare, FileText, ChevronDown } from 'lucide-react';
 import type { Incident } from '../services/api';
-import { sendChatMessage, blockIP, unblockIP, lookupIPFullInfo } from '../services/api';
+import { sendChatMessage, lookupIPFullInfo } from '../services/api';
+
+const ALL_ANALYSTS = ['Sahil', 'Aabaan', 'Tyler', 'Johnny Silverhand', 'Basma'];
+
+// Custom dropdown — fully styled, no native OS chrome
+interface DropdownOption { value: string; label: string; color?: string; }
+function CustomDropdown({ value, options, onChange, className }: {
+  value: string;
+  options: DropdownOption[];
+  onChange: (v: string) => void;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const selected = options.find(o => o.value === value) ?? options[0];
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  return (
+    <div ref={ref} className={`imd-dropdown ${className ?? ''}`} onClick={(e) => e.stopPropagation()}>
+      <button
+        className="imd-dropdown-trigger"
+        onClick={() => setOpen(o => !o)}
+        type="button"
+      >
+        <span style={{ color: selected.color ?? 'var(--text-primary)', fontWeight: 600 }}>
+          {selected.label}
+        </span>
+        <ChevronDown size={12} className={`imd-chevron ${open ? 'imd-chevron-open' : ''}`} />
+      </button>
+      {open && (
+        <div className="imd-dropdown-list">
+          {options.map(opt => (
+            <button
+              key={opt.value}
+              className={`imd-dropdown-item ${opt.value === value ? 'imd-dropdown-item-active' : ''}`}
+              onClick={() => { onChange(opt.value); setOpen(false); }}
+              type="button"
+            >
+              <span style={{ color: opt.value === value ? (opt.color ?? 'var(--accent)') : (opt.color ?? 'var(--text-primary)') }}>
+                {opt.label}
+              </span>
+              {opt.value === value && <span className="imd-check">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface IncidentModalProps {
   incident: Incident;
   onClose: () => void;
   onIPClick?: (ip: string) => void;
+  onStatusChange?: (id: string, status: string) => void;
+  onAssigneeChange?: (id: string, assignee: string) => void;
+  onManageIncident?: (incident: Incident, status: 'resolved') => void;
 }
 
 interface ChatMsg {
@@ -27,15 +85,54 @@ function formatBytes(bytes: number): string {
   return `${bytes}B`;
 }
 
-export function IncidentModal({ incident, onClose, onIPClick }: IncidentModalProps) {
+export function IncidentModal({ incident, onClose, onIPClick, onStatusChange, onAssigneeChange, onManageIncident }: IncidentModalProps) {
   const severity = incident.severity || deriveSeverity(incident.anomaly_score ?? 0);
   const [tab, setTab] = useState<'details' | 'chat'>('details');
+  const [currentStatus, setCurrentStatus] = useState(incident.status || 'new');
+  const [currentAssignee, setCurrentAssignee] = useState(incident.assigned_to || '');
+  const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Block IP state
-  const [isBlocking, setIsBlocking] = useState(false);
-  const [isBlocked, setIsBlocked] = useState(false);
-  const [isUnblocking, setIsUnblocking] = useState(false);
-  const [blockError, setBlockError] = useState<string | null>(null);
+  const incidentId = String(incident._id || incident.incident_id || '');
+
+  const handleStatusChange = (newStatus: string) => {
+    setValidationError(null);
+    // Same rules as table: Active requires assignment
+    if (newStatus === 'active' && !currentAssignee) {
+      setValidationError('Assign the incident to an analyst before setting it to Active.');
+      return;
+    }
+    // Resolved opens the manage sidebar (same as table)
+    if (newStatus === 'resolved') {
+      if (!currentAssignee) {
+        setValidationError('Assign the incident to an analyst before resolving.');
+        return;
+      }
+      onManageIncident?.(incident, 'resolved');
+      return;
+    }
+    setCurrentStatus(newStatus as Incident['status']);
+    onStatusChange?.(incidentId, newStatus);
+  };
+
+  const handleAssigneeChange = (newAssignee: string) => {
+    setValidationError(null);
+    setCurrentAssignee(newAssignee);
+    // Auto-promote/demote local status display to match what the parent will do
+    if (newAssignee && (currentStatus === 'new' || !currentStatus)) {
+      setCurrentStatus('active' as Incident['status']);
+    } else if (!newAssignee && currentStatus === 'active') {
+      setCurrentStatus('new' as Incident['status']);
+    }
+    // Only call onAssigneeChange — DashboardPage.handleAssigneeChange already handles status promotion
+    onAssigneeChange?.(incidentId, newAssignee);
+  };
+
+  // Keep local state in sync when incident prop changes
+  useEffect(() => { setCurrentStatus(incident.status || 'new'); }, [incident.status]);
+  useEffect(() => { setCurrentAssignee(incident.assigned_to || ''); }, [incident.assigned_to]);
+
+  // Unused IP-blocked state — kept for lookup only
+  const [, setIsBlocked] = useState(false);
 
   // Check real blocked status from backend on mount
   useEffect(() => {
@@ -131,41 +228,7 @@ export function IncidentModal({ incident, onClose, onIPClick }: IncidentModalPro
     }
   };
 
-  const handleBlockIP = async () => {
-    if (!incident.source_ip) return;
-    setIsBlocking(true);
-    setBlockError(null);
-    try {
-      const result = await blockIP(incident.source_ip);
-      if (result.success) {
-        setIsBlocked(true);
-      } else {
-        setBlockError(result.error || result.message || 'Failed to block IP');
-      }
-    } catch {
-      setBlockError('Failed to block IP');
-    } finally {
-      setIsBlocking(false);
-    }
-  };
-
-  const handleUnblockIP = async () => {
-    if (!incident.source_ip) return;
-    setIsUnblocking(true);
-    setBlockError(null);
-    try {
-      const result = await unblockIP(incident.source_ip);
-      if (result.success) {
-        setIsBlocked(false);
-      } else {
-        setBlockError(result.error || result.message || 'Failed to unblock IP');
-      }
-    } catch {
-      setBlockError('Failed to unblock IP');
-    } finally {
-      setIsUnblocking(false);
-    }
-  };
+  const handleBlockIP = async () => {}; void handleBlockIP;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -176,38 +239,11 @@ export function IncidentModal({ incident, onClose, onIPClick }: IncidentModalPro
             <span className="modal-incident-id">#{incident.incident_id || 'N/A'}</span>
           </div>
           <div className="modal-actions">
-            {isBlocked ? (
-              <div className="blocked-ip-actions">
-                <span className="blocked-badge">
-                  <Shield size={13} /> IP Blocked
-                </span>
-                <button
-                  className="unblock-ip-btn"
-                  onClick={handleUnblockIP}
-                  disabled={isUnblocking}
-                  title="Remove block on this IP"
-                >
-                  <ShieldOff size={13} />
-                  {isUnblocking ? 'Unblocking...' : 'Unblock IP'}
-                </button>
-              </div>
-            ) : (
-              <button className="block-ip-btn" onClick={handleBlockIP} disabled={isBlocking}>
-                <ShieldOff size={13} />
-                {isBlocking ? 'Blocking...' : 'Block IP'}
-              </button>
-            )}
             <button className="modal-close" onClick={onClose}>
               <X size={20} />
             </button>
           </div>
         </div>
-
-        {blockError && (
-          <div className="ip-block-error" style={{ margin: '0 24px 8px' }}>
-            {blockError}
-          </div>
-        )}
 
         <div className="modal-tab-bar">
           <button
@@ -225,6 +261,12 @@ export function IncidentModal({ incident, onClose, onIPClick }: IncidentModalPro
             AI Assistant
           </button>
         </div>
+
+        {validationError && (
+          <div className="modal-validation-error" onClick={() => setValidationError(null)}>
+            ⚠ {validationError}
+          </div>
+        )}
 
         <div className="modal-body">
           {tab === 'details' && (
@@ -253,9 +295,16 @@ export function IncidentModal({ incident, onClose, onIPClick }: IncidentModalPro
                   </div>
                   <div className="detail-item">
                     <label>Status</label>
-                    <span className={`status-badge status-${incident.status || 'new'}`}>
-                      {incident.status || 'new'}
-                    </span>
+                    <CustomDropdown
+                      value={currentStatus}
+                      onChange={handleStatusChange}
+                      options={[
+                        { value: 'new',      label: 'New',      color: 'var(--accent)' },
+                        { value: 'active',   label: 'Active',   color: '#ff8c42' },
+                        { value: 'resolved', label: 'Resolved', color: '#06d6a0' },
+                        { value: 'closed',   label: 'Closed',   color: 'var(--text-muted)' },
+                      ]}
+                    />
                   </div>
                   <div className="detail-item">
                     <label>Priority Score</label>
@@ -267,7 +316,14 @@ export function IncidentModal({ incident, onClose, onIPClick }: IncidentModalPro
                   </div>
                   <div className="detail-item">
                     <label>Assigned To</label>
-                    <span className="detail-value">{incident.assigned_to || 'Unassigned'}</span>
+                    <CustomDropdown
+                      value={currentAssignee}
+                      onChange={handleAssigneeChange}
+                      options={[
+                        { value: '', label: 'Unassigned', color: 'var(--text-muted)' },
+                        ...ALL_ANALYSTS.map(a => ({ value: a, label: a }))
+                      ]}
+                    />
                   </div>
                   <div className="detail-item">
                     <label>Attack Type</label>

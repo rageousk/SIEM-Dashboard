@@ -1,6 +1,6 @@
 """
 Redistributes incident timestamps in MongoDB so they are spread
-randomly between March 1, 2026 and May 5, 2026.
+randomly between April 1, 2026 and May 4, 2026 00:59:59.
 
 Run from the backend/ directory:
     python scripts/redistribute_dates.py
@@ -35,22 +35,24 @@ def redistribute_dates():
         print("No incidents found.")
         return
 
-    start = datetime(2026, 3, 1, 0, 0, 0)
-    end   = datetime(2026, 5, 5, 23, 59, 59)
+    start = datetime(2026, 4, 1, 0, 0, 0)
+    end   = datetime(2026, 5, 4, 0, 59, 59)
     total_seconds = (end - start).total_seconds()
 
-    print(f"Redistributing {total} incidents across {start.date()} → {end.date()} ...")
+    print(f"Redistributing {total} incidents across {start} → {end} ...")
 
     for i, inc in enumerate(incidents):
         rand_secs = random.uniform(0, total_seconds)
         new_ts = start + timedelta(seconds=rand_secs)
-        # updated_at is slightly after created time (0–72 hours later), capped at end date
-        update_offset = random.uniform(0, min(72 * 3600, (end - new_ts).total_seconds()))
-        updated_ts = new_ts + timedelta(seconds=update_offset)
+        # updated_at: 0–4 hours after timestamp, strictly capped at end
+        max_offset = min(4 * 3600, (end - new_ts).total_seconds())
+        update_offset = random.uniform(0, max_offset) if max_offset > 0 else 0
+        updated_ts = min(new_ts + timedelta(seconds=update_offset), end)
         collection.update_one(
             {"_id": inc["_id"]},
             {"$set": {
-                "timestamp": new_ts.strftime("%Y-%m-%dT%H:%M:%S"),
+                "timestamp":  new_ts.strftime("%Y-%m-%dT%H:%M:%S"),
+                "created_at": new_ts.strftime("%Y-%m-%dT%H:%M:%S"),
                 "updated_at": updated_ts.strftime("%Y-%m-%dT%H:%M:%S"),
             }}
         )

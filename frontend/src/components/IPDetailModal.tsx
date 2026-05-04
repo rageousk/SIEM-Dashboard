@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, ShieldOff, Loader2, ShieldCheck } from 'lucide-react';
 import type { IPInfo } from '../services/api';
 import { blockIP, unblockIP } from '../services/api';
+import { getCurrentUser } from '../services/auth';
 
 interface IPDetailModalProps {
   ip: string;
@@ -33,7 +34,7 @@ export function IPDetailModal({ ip, info, loading, onClose, onBlocked, onUnblock
     setIsBlocking(true);
     setBlockError(null);
     try {
-      const result = await blockIP(ip);
+      const result = await blockIP(ip, getCurrentUser(), `Blocked by ${getCurrentUser()}`);
       if (result.success) {
         setIsBlocked(true);
         onBlocked?.();

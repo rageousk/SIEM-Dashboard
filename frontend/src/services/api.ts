@@ -254,6 +254,34 @@ export async function unblockIP(ip: string): Promise<{ success: boolean; message
   return res.json();
 }
 
+export interface BlockedIPEntry {
+  ip: string;
+  blocked_by?: string;
+  blocked_reason?: string;
+  blocked_at?: string;
+  country?: string;
+  isp?: string;
+  risk_score?: number;
+}
+
+export async function fetchBlockedIPs(): Promise<BlockedIPEntry[]> {
+  const res = await fetchWithAuth(`${SCORING_API}/api/threat-intel`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  const all: IPInfo[] = Array.isArray(data) ? data : (data.data || []);
+  return all
+    .filter((e) => e.status === 'Blocked')
+    .map((e) => ({
+      ip: e.ip,
+      blocked_by: (e as unknown as Record<string, string>).blocked_by,
+      blocked_reason: (e as unknown as Record<string, string>).blocked_reason,
+      blocked_at: (e as unknown as Record<string, string>).blocked_at,
+      country: e.country || e.location?.country,
+      isp: e.isp,
+      risk_score: e.risk_score,
+    }));
+}
+
 export interface ManageIncidentPayload {
   status: string;
   incident_name?: string;
@@ -275,5 +303,10 @@ export async function manageIncident(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+  return res.json();
+}
+
+export async function simulateIncidents(): Promise<{ success: boolean; count?: number; message?: string; error?: string }> {
+  const res = await fetchWithAuth(`${SCORING_API}/api/simulate-incidents`, { method: 'POST' });
   return res.json();
 }

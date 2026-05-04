@@ -2,7 +2,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell
 } from 'recharts';
-import { AlertTriangle, TrendingUp, Shield, Zap, XCircle } from 'lucide-react';
+import { AlertTriangle, TrendingUp, Activity, ShieldAlert, ShieldX } from 'lucide-react';
 import { useState, useEffect } from 'react';
 
 interface StatsChartsProps {
@@ -10,14 +10,21 @@ interface StatsChartsProps {
     total: number;
     critical: number;
     avgRisk: number;
-    bruteForce: number;
-    avgPriority: number;
+    mttrDisplay: string;
+    mttrGood: boolean;
+    unresolved: number;
+    newBacklog: number;
+    activeCount: number;
+    closedCount: number;
+    critHighUnresolved: number;
+    critUnresolved: number;
   };
   severityData: { name: string; value: number }[];
   attackTypeData: { name: string; value: number }[];
-  analystData: { name: string; count: number }[];
+  analystData: { name: string; count: number; isAI: boolean }[];
   topIPsData: { ip: string; count: number }[];
-  totalIncidents: number;
+  blockedIPsCount: number;
+  onBlockedIPsClick: () => void;
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
@@ -40,7 +47,7 @@ const LABEL_COLORS: Record<string, string> = {
 
 const ANALYST_COLORS = ['#00d4ff', '#748ffc', '#ffd166', '#06d6a0', '#ff8c42', '#ff4d6d'];
 
-export function StatsCharts({ stats, severityData, attackTypeData, analystData, topIPsData, totalIncidents }: StatsChartsProps) {
+export function StatsCharts({ stats, severityData, attackTypeData, analystData, topIPsData, totalIncidents, blockedIPsCount, onBlockedIPsClick }: StatsChartsProps) {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'dark';
   });
@@ -54,8 +61,8 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
     return () => observer.disconnect();
   }, []);
 
-  const chartTextColor = theme === 'light' ? '#1e293b' : '#e2e8f0';
-  const chartMutedColor = theme === 'light' ? '#64748b' : '#7f8ea3';
+  const chartTextColor = theme === 'light' ? '#1e293b' : '#f0f4f8';
+  const chartMutedColor = theme === 'light' ? '#374151' : '#a8b8cc';
   const tooltipBg = theme === 'light' ? 'rgba(255, 255, 255, 0.95)' : 'rgba(8, 15, 30, 0.95)';
   const tooltipBorder = theme === 'light' ? 'rgba(2, 132, 199, 0.2)' : 'rgba(0, 212, 255, 0.2)';
 
@@ -63,51 +70,83 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
   return (
     <>
       <section className="stats-section">
-        <div className="stat-card">
+
+        {/* Card 1: Incident Overview (merged) */}
+        <div className="stat-card stat-card-total stat-card-wide">
           <div className="stat-icon stat-icon-blue">
             <AlertTriangle size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{stats.total}</span>
             <span className="stat-label">Total Incidents</span>
+            <span className="stat-value">{stats.total.toLocaleString()}</span>
+            <div className="stat-overview-row">
+              <div className="stat-overview-chip stat-overview-new">
+                <span className="stat-overview-num">{stats.newBacklog.toLocaleString()}</span>
+                <span className="stat-overview-lbl">New</span>
+              </div>
+              <div className="stat-overview-chip stat-overview-active">
+                <span className="stat-overview-num">{stats.activeCount.toLocaleString()}</span>
+                <span className="stat-overview-lbl">Active</span>
+              </div>
+              <div className="stat-overview-chip stat-overview-closed">
+                <span className="stat-overview-num">{stats.closedCount.toLocaleString()}</span>
+                <span className="stat-overview-lbl">Closed</span>
+              </div>
+            </div>
           </div>
         </div>
+
+        {/* Card 2: Critical & High Unresolved */}
         <div className="stat-card stat-card-danger">
           <div className="stat-icon stat-icon-red">
-            <XCircle size={20} />
+            <ShieldAlert size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{stats.critical}</span>
-            <span className="stat-label">Critical Alerts</span>
+            <span className="stat-label">Critical + High Open</span>
+            <span className="stat-value">{stats.critHighUnresolved.toLocaleString()}</span>
+            <span className="stat-sub">
+              <span style={{ color: '#ff4d6d', fontWeight: 600, fontSize: 11 }}>{stats.critUnresolved} critical</span>
+              <span className="stat-sub-dot">·</span>
+              <span style={{ color: '#ff8c42', fontWeight: 600, fontSize: 11 }}>{stats.critHighUnresolved - stats.critUnresolved} high</span>
+            </span>
           </div>
         </div>
-        <div className="stat-card">
+
+        {/* Card 3: MTTR */}
+        <div className="stat-card stat-card-risk">
           <div className="stat-icon stat-icon-yellow">
-            <TrendingUp size={20} />
+            <Activity size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{stats.avgRisk}</span>
-            <span className="stat-label">Avg Risk Score</span>
+            <span className="stat-label">Avg Time to Resolve</span>
+            <div className="stat-value-row">
+              <span className="stat-value" style={{ fontSize: 28 }}>{stats.mttrDisplay}</span>
+              <span className={`stat-badge ${stats.mttrDisplay === '—' ? 'stat-badge-med' : stats.mttrGood ? 'stat-badge-low' : 'stat-badge-danger'}`}>
+                {stats.mttrDisplay === '—' ? 'no data' : stats.mttrGood ? 'Good' : 'Slow'}
+              </span>
+            </div>
+            <span className="stat-sub">
+              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>mean time to resolve (MTTR)</span>
+            </span>
           </div>
         </div>
-        <div className="stat-card">
-          <div className="stat-icon stat-icon-purple">
-            <Shield size={20} />
-          </div>
-          <div className="stat-content">
-            <span className="stat-value">{stats.avgPriority}</span>
-            <span className="stat-label">Avg Priority</span>
-          </div>
-        </div>
-        <div className="stat-card">
+
+        {/* Card 4: Blocked IPs */}
+        <div className="stat-card stat-card-bf stat-card-clickable" onClick={onBlockedIPsClick} title="View blocked IPs">
           <div className="stat-icon stat-icon-orange">
-            <Zap size={20} />
+            <ShieldX size={20} />
           </div>
           <div className="stat-content">
-            <span className="stat-value">{stats.bruteForce}</span>
-            <span className="stat-label">Brute Force</span>
+            <span className="stat-label">Blocked IPs</span>
+            <span className="stat-value">{blockedIPsCount.toLocaleString()}</span>
+            <span className="stat-sub">
+              <span className="stat-sub-open">malicious addresses</span>
+              <span className="stat-sub-dot">&middot;</span>
+              <span style={{ color: 'var(--text-secondary)' }}>click to view list</span>
+            </span>
           </div>
         </div>
+
       </section>
 
       <section className="charts-section">
@@ -121,10 +160,10 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
                   flexDirection: 'column',
                   marginBottom: 9,
                 }}>
-                  <span style={{ color: SEVERITY_COLORS[item.name] ?? '#94a3b8', fontWeight: 600, fontSize: 12, textTransform: 'capitalize' }}>
+                  <span style={{ color: SEVERITY_COLORS[item.name] ?? '#94a3b8', fontWeight: 700, fontSize: 12, textTransform: 'capitalize', letterSpacing: '0.02em' }}>
                     {item.name}
                   </span>
-                  <span style={{ color: chartTextColor, fontSize: 12 }}>
+                  <span style={{ color: chartTextColor, fontSize: 13, fontWeight: 500 }}>
                     {item.value.toLocaleString()} ({Math.round(item.value / total * 100)}%)
                   </span>
                 </div>
@@ -151,7 +190,7 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
                     {total.toLocaleString()}
                   </text>
                   <text x="50%" y="58%" textAnchor="middle" dominantBaseline="middle"
-                    style={{ fontSize: 10, fill: chartMutedColor, textTransform: 'uppercase', letterSpacing: 1 }}>
+                    style={{ fontSize: 11, fill: chartMutedColor, textTransform: 'uppercase', letterSpacing: 2, fontWeight: 600 }}>
                     total
                   </text>
                   <Tooltip
@@ -178,8 +217,8 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={attackTypeData} layout="vertical" margin={{ top: 4, right: 16, bottom: 4, left: 8 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,212,255,0.1)" horizontal={false} />
-              <XAxis type="number" stroke={chartMutedColor} fontSize={11} tickLine={false} axisLine={false} />
-              <YAxis type="category" dataKey="name" stroke={chartMutedColor} fontSize={11} width={115} tickLine={false} />
+              <XAxis type="number" stroke={chartMutedColor} fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis type="category" dataKey="name" stroke={chartMutedColor} fontSize={12} width={115} tickLine={false} />
               <Tooltip
                 contentStyle={{
                   background: tooltipBg,
@@ -203,7 +242,7 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={analystData} layout="vertical" margin={{ top: 4, right: 24, bottom: 4, left: 8 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,212,255,0.1)" horizontal={false} />
-              <XAxis type="number" stroke={chartMutedColor} fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
+              <XAxis type="number" stroke={chartMutedColor} fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} />
               <YAxis type="category" dataKey="name" stroke={chartMutedColor} fontSize={11} width={118} tickLine={false} />
               <Tooltip
                 contentStyle={{
@@ -217,7 +256,7 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
               />
               <Bar dataKey="count" radius={[0, 4, 4, 0]} maxBarSize={18}>
                 {analystData.map((entry, index) => (
-                  <Cell key={entry.name} fill={ANALYST_COLORS[index % ANALYST_COLORS.length]} />
+                  <Cell key={entry.name} fill={entry.isAI ? '#00ffea' : ANALYST_COLORS[(index) % ANALYST_COLORS.length]} />
                 ))}
               </Bar>
             </BarChart>
@@ -229,8 +268,8 @@ export function StatsCharts({ stats, severityData, attackTypeData, analystData, 
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={topIPsData} layout="vertical" margin={{ top: 4, right: 24, bottom: 4, left: 8 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,212,255,0.1)" horizontal={false} />
-              <XAxis type="number" stroke={chartMutedColor} fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
-              <YAxis type="category" dataKey="ip" stroke={chartMutedColor} fontSize={10} width={108} tickLine={false} />
+              <XAxis type="number" stroke={chartMutedColor} fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} />
+              <YAxis type="category" dataKey="ip" stroke={chartMutedColor} fontSize={11} width={108} tickLine={false} />
               <Tooltip
                 contentStyle={{
                   background: tooltipBg,

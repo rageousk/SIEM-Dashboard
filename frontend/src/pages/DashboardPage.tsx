@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Activity, AlertTriangle, RefreshCw, Loader2, MessageSquare, Sun, Moon, ChevronDown, Calendar } from 'lucide-react';
-import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee, manageIncident } from '../services/api';
-import { logoutUser } from '../services/auth';
-import type { Incident, IPInfo, ManageIncidentPayload } from '../services/api';
+import { Clock, AlertTriangle, RefreshCw, Loader2, MessageSquare, Sun, Moon, ChevronDown, Calendar, User, LogOut } from 'lucide-react';
+import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, fetchBlockedIPs, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee, manageIncident, simulateIncidents } from '../services/api';
+import { logoutUser, getCurrentUser } from '../services/auth';
+import type { Incident, IPInfo, ManageIncidentPayload, BlockedIPEntry } from '../services/api';
 import { StatsCharts } from '../components/StatsCharts';
 import { ThreatIntelPanel } from '../components/ThreatIntelPanel';
 import { IncidentsTable } from '../components/IncidentsTable';
@@ -27,6 +27,10 @@ export default function DashboardPage() {
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
   const [selectedIPDetail, setSelectedIPDetail] = useState<{ ip: string; info: IPInfo | null; loading: boolean } | null>(null);
   const [manageSidebarIncident, setManageSidebarIncident] = useState<{ incident: Incident; status: 'resolved' } | null>(null);
+  const [blockedIPs, setBlockedIPs] = useState<BlockedIPEntry[]>([]);
+  const [showBlockedIPsModal, setShowBlockedIPsModal] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -38,8 +42,20 @@ export default function DashboardPage() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshLabel, setRefreshLabel] = useState<'refresh' | 'generating' | 'loading'>('refresh');
   const timeDropdownRef = useRef<HTMLDivElement>(null);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
   const THREAT_PAGE_SIZE = 7;
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setShowProfileMenu(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   const TIME_PRESETS = [
     { value: '30m', label: 'Last 30 minutes' },
@@ -89,6 +105,7 @@ export default function DashboardPage() {
         setIncidents(incidentsData);
         setThreatIntel(threatData);
         setTotalCount(countData.count);
+        fetchBlockedIPs().then(setBlockedIPs).catch(() => {});
       } catch (err) {
         console.error('Failed to load data:', err);
         setError('Failed to connect to backend. Make sure the scoring service is running on port 5000.');
@@ -108,6 +125,14 @@ export default function DashboardPage() {
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
+    setRefreshLabel('generating');
+    try {
+      // Step 1: generate new live incidents
+      await simulateIncidents();
+    } catch {
+      // non-fatal — continue to refresh even if simulation fails
+    }
+    setRefreshLabel('loading');
     try {
       const [incidentsData, threatData, countData] = await Promise.all([
         fetchIncidents(100000),
@@ -117,10 +142,12 @@ export default function DashboardPage() {
       setIncidents(incidentsData);
       setThreatIntel(threatData);
       setTotalCount(countData.count);
+      fetchBlockedIPs().then(setBlockedIPs).catch(() => {});
     } catch (err) {
       console.error('Failed to refresh data:', err);
     } finally {
       setIsRefreshing(false);
+      setRefreshLabel('refresh');
     }
   }, []);
 
@@ -178,11 +205,40 @@ export default function DashboardPage() {
 
   const stats = useMemo(() => {
     const total = filteredIncidents.length;
-    const critical = filteredIncidents.filter(i => i.severity === 'critical' || (i.anomaly_score ?? 0) >= 75).length;
+    const critical = filteredIncidents.filter(i => i.severity === 'critical').length;
     const avgRisk = total > 0 ? Math.round(filteredIncidents.reduce((sum, i) => sum + (i.anomaly_score ?? 0), 0) / total) : 0;
-    const bruteForce = filteredIncidents.filter(i => i.label === 'Brute Force').length;
-    const avgPriority = total > 0 ? Math.round(filteredIncidents.reduce((sum, i) => sum + (i.priority_score ?? 0), 0) / total) : 0;
-    return { total, critical, avgRisk, bruteForce, avgPriority };
+    const resolvedSample = filteredIncidents.filter(i =>
+      (i.status === 'resolved' || i.status === 'closed') && i.timestamp
+    );
+    const mttrMs = resolvedSample.length > 0
+      ? resolvedSample.reduce((sum, i) => {
+          const start = new Date(i.timestamp!).getTime();
+          const end = new Date((i.resolved_at || i.updated_at || i.timestamp)!).getTime();
+          return sum + Math.max(0, end - start);
+        }, 0) / resolvedSample.length
+      : 0;
+    const mttrHours = Math.round(mttrMs / 1000 / 60 / 60 * 10) / 10;
+    const mttrDisplay = mttrMs === 0 ? '—'
+      : mttrHours < 1 ? `${Math.round(mttrMs / 1000 / 60)}m`
+      : mttrHours < 24 ? `${mttrHours}h`
+      : `${Math.round(mttrHours / 24 * 10) / 10}d`;
+    const mttrGood = mttrHours > 0 && mttrHours < 4;
+    const unresolved = filteredIncidents.filter(i => !i.status || i.status === 'new' || i.status === 'active').length;
+    const newBacklog = filteredIncidents.filter(i => !i.status || i.status === 'new').length;
+    const activeCount = filteredIncidents.filter(i => i.status === 'active').length;
+    const closedCount = filteredIncidents.filter(i => i.status === 'resolved' || i.status === 'closed').length;
+    const critHighUnresolved = filteredIncidents.filter(i =>
+      (i.severity === 'critical' || i.severity === 'high') &&
+      (!i.status || i.status === 'new' || i.status === 'active')
+    ).length;
+    const critUnresolved = filteredIncidents.filter(i =>
+      i.severity === 'critical' && (!i.status || i.status === 'new' || i.status === 'active')
+    ).length;
+    const attackCounts: Record<string, number> = {};
+    filteredIncidents.forEach(i => { if (i.label && i.label !== 'Normal') attackCounts[i.label] = (attackCounts[i.label] || 0) + 1; });
+    const ipCounts: Record<string, number> = {};
+    filteredIncidents.forEach(i => { if (i.source_ip) ipCounts[i.source_ip] = (ipCounts[i.source_ip] || 0) + 1; });
+    return { total, critical, avgRisk, mttrDisplay, mttrGood, unresolved, newBacklog, activeCount, closedCount, critHighUnresolved, critUnresolved };
   }, [filteredIncidents]);
 
   const severityData = useMemo(() => {
@@ -226,9 +282,11 @@ export default function DashboardPage() {
         }
       }
     });
-    return Object.entries(counts)
-      .map(([name, count]) => ({ name, count }))
+    const aiCount = filteredIncidents.filter(i => i.status === 'closed').length;
+    const humanRows = Object.entries(counts)
+      .map(([name, count]) => ({ name, count, isAI: false }))
       .sort((a, b) => b.count - a.count);
+    return [{ name: 'AI_SIEM_PROXY', count: aiCount, isAI: true }, ...humanRows];
   }, [filteredIncidents]);
 
   const topIPsData = useMemo(() => {
@@ -268,6 +326,11 @@ export default function DashboardPage() {
   }, []);
 
   const handleLogout = useCallback(() => {
+    setShowSignOutConfirm(true);
+    setShowProfileMenu(false);
+  }, []);
+
+  const confirmSignOut = useCallback(() => {
     logoutUser();
     navigate('/login');
   }, [navigate]);
@@ -387,10 +450,12 @@ export default function DashboardPage() {
             className="header-action-btn"
             onClick={handleRefresh}
             disabled={isRefreshing}
-            title="Refresh data"
+            title="Generate new incidents and refresh data"
           >
             <RefreshCw size={14} className={isRefreshing ? 'spin-icon' : ''} />
-            <span>Refresh</span>
+            <span>
+              {refreshLabel === 'generating' ? 'Generating…' : refreshLabel === 'loading' ? 'Loading…' : 'Refresh'}
+            </span>
           </button>
 
           {/* Time Range dropdown */}
@@ -459,24 +524,52 @@ export default function DashboardPage() {
             )}
           </div>
 
-           <button className="chat-nav-btn" onClick={handleLogout} title="Sign out">
-             <span>Sign Out</span>
-           </button>
-           <button className="theme-toggle-btn" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
-             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-             <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-           </button>
-           <div className="info-pill">
-            <span className="pill-dot" />
-            LIVE
+          <div className={`info-pill ${error ? 'info-pill-offline' : ''}`}>
+            <span className={`pill-dot ${error ? 'pill-dot-offline' : ''}`} />
+            {error ? 'OFFLINE' : 'LIVE'}
           </div>
           <div className="info-pill info-pill-dim">
             <Clock size={12} />
             {currentTime.toLocaleTimeString()}
           </div>
-          <div className="info-pill info-pill-dim">
-            <Activity size={12} />
-            {stats.total} Events
+          <button className="theme-toggle-btn" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+          <div className="nav-separator" />
+          <div className="nav-profile-wrapper" ref={profileMenuRef}>
+            <button
+              className="nav-profile-btn"
+              onClick={() => setShowProfileMenu(v => !v)}
+              title={getCurrentUser()}
+            >
+              <span className="nav-profile-avatar">
+                {getCurrentUser().split('@')[0].charAt(0).toUpperCase()}
+              </span>
+              <ChevronDown size={11} className={showProfileMenu ? 'chevron-open' : ''} />
+            </button>
+            {showProfileMenu && (
+              <div className="nav-profile-dropdown">
+                <div className="nav-profile-dropdown-user">
+                  <span className="nav-profile-dropdown-name">{getCurrentUser().split('@')[0]}</span>
+                  <span className="nav-profile-dropdown-email">{getCurrentUser()}</span>
+                </div>
+                <div className="nav-profile-dropdown-divider" />
+                <button
+                  className="nav-profile-dropdown-item"
+                  onClick={() => { setShowProfileMenu(false); logoutUser(); navigate('/login'); }}
+                >
+                  <User size={13} />
+                  Sign in with different account
+                </button>
+                <button
+                  className="nav-profile-dropdown-item nav-profile-dropdown-signout"
+                  onClick={handleLogout}
+                >
+                  <LogOut size={13} />
+                  Sign Out
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -493,9 +586,9 @@ export default function DashboardPage() {
           <div className="error-state">
             <AlertTriangle size={48} />
             <p>{error}</p>
-            <button className="retry-btn" onClick={() => window.location.reload()}>
+            <button className="retry-btn" onClick={() => { logoutUser(); navigate('/login'); }}>
               <RefreshCw size={16} />
-              Retry
+              Sign In Again
             </button>
           </div>
         )}
@@ -509,6 +602,8 @@ export default function DashboardPage() {
               analystData={analystData}
               topIPsData={topIPsData}
               totalIncidents={filteredIncidents.length}
+              blockedIPsCount={blockedIPs.length}
+              onBlockedIPsClick={() => setShowBlockedIPsModal(true)}
             />
 
             <ThreatIntelPanel
@@ -540,11 +635,72 @@ export default function DashboardPage() {
         <IncidentModal
           incident={selectedIncident}
           onClose={() => setSelectedIncident(null)}
-          onIPClick={(ip) => {
-            setSelectedIncident(null);
-            handleIPClick(ip, selectedIncident);
-          }}
+          onIPClick={(ip) => handleIPClick(ip, selectedIncident)}
+          onStatusChange={handleStatusChange}
+          onAssigneeChange={handleAssigneeChange}
+          onManageIncident={handleOpenManageSidebar}
         />
+      )}
+
+      {showBlockedIPsModal && (
+        <div className="modal-overlay" onClick={() => setShowBlockedIPsModal(false)}>
+          <div className="blocked-ips-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="blocked-ips-modal-header">
+              <div>
+                <h2>Blocked IPs</h2>
+                <span className="blocked-ips-count">{blockedIPs.length} malicious address{blockedIPs.length !== 1 ? 'es' : ''} blocked</span>
+              </div>
+              <button className="modal-close" onClick={() => setShowBlockedIPsModal(false)}>✕</button>
+            </div>
+            <div className="blocked-ips-list">
+              {blockedIPs.length === 0 ? (
+                <div className="blocked-ips-empty">No IPs are currently blocked.</div>
+              ) : (
+                <table className="blocked-ips-table">
+                  <thead>
+                    <tr>
+                      <th>IP Address</th>
+                      <th>Country</th>
+                      <th>ISP</th>
+                      <th>Risk Score</th>
+                      <th>Blocked By</th>
+                      <th>Blocked At</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {blockedIPs.map((entry) => (
+                      <tr key={entry.ip}>
+                        <td className="bip-ip"
+                          onClick={() => handleIPClick(entry.ip, null as unknown as Incident)}
+                          title="View IP details"
+                        >{entry.ip}</td>
+                        <td>{entry.country || '—'}</td>
+                        <td className="bip-isp">{entry.isp || '—'}</td>
+                        <td>
+                          <span className={`bip-risk ${(entry.risk_score ?? 0) >= 75 ? 'bip-risk-high' : (entry.risk_score ?? 0) >= 50 ? 'bip-risk-med' : 'bip-risk-low'}`}>
+                            {entry.risk_score ?? '—'}
+                          </span>
+                        </td>
+                        <td className="bip-analyst">
+                          {entry.blocked_by
+                            ? entry.blocked_by.includes('@')
+                              ? entry.blocked_by.split('@')[0]
+                              : entry.blocked_by
+                            : '—'}
+                        </td>
+                        <td className="bip-date">
+                          {entry.blocked_at
+                            ? new Date(entry.blocked_at).toLocaleString('en-US', { month: 'short', day: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: true })
+                            : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {selectedIPDetail && (
@@ -553,7 +709,14 @@ export default function DashboardPage() {
           info={selectedIPDetail.info}
           loading={selectedIPDetail.loading}
           onClose={() => setSelectedIPDetail(null)}
-          onBlocked={() => setSelectedIPDetail(d => d ? { ...d, info: d.info ? { ...d.info, status: 'Blocked' } : null } : null)}
+          onBlocked={() => {
+            setSelectedIPDetail(d => d ? { ...d, info: d.info ? { ...d.info, status: 'Blocked' } : null } : null);
+            fetchBlockedIPs().then(setBlockedIPs).catch(() => {});
+          }}
+          onUnblocked={() => {
+            setSelectedIPDetail(d => d ? { ...d, info: d.info ? { ...d.info, status: 'Active' } : null } : null);
+            fetchBlockedIPs().then(setBlockedIPs).catch(() => {});
+          }}
         />
       )}
 
@@ -564,6 +727,22 @@ export default function DashboardPage() {
           onConfirm={handleManageIncidentConfirm}
           onCancel={() => setManageSidebarIncident(null)}
         />
+      )}
+
+      {showSignOutConfirm && (
+        <div className="signout-overlay" onClick={() => setShowSignOutConfirm(false)}>
+          <div className="signout-dialog" onClick={e => e.stopPropagation()}>
+            <div className="signout-dialog-icon">
+              <LogOut size={26} />
+            </div>
+            <h3>Sign Out?</h3>
+            <p>Are you sure you want to sign out of <strong>AI·SIEM</strong>?</p>
+            <div className="signout-dialog-actions">
+              <button className="signout-dialog-cancel" onClick={() => setShowSignOutConfirm(false)}>Cancel</button>
+              <button className="signout-dialog-confirm" onClick={confirmSignOut}>Sign Out</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

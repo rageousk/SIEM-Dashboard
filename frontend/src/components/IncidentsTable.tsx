@@ -57,6 +57,7 @@ export function IncidentsTable({ incidents, onIPClick, onIncidentClick, onStatus
   const assigneeRef = useRef<HTMLDivElement>(null);
   const columnPickerRef = useRef<HTMLDivElement>(null);
   const dragColRef = useRef<number | null>(null);
+  const resizeRef = useRef<{ key: string; startX: number; startW: number } | null>(null);
 
   const STATUS_OPTIONS = ['new', 'active', 'resolved', 'closed'];  // closed = AI_SIEM_PROXY only, filterable
   const SEVERITY_OPTIONS = ['critical', 'high', 'medium', 'low', 'informational'];
@@ -86,6 +87,30 @@ export function IncidentsTable({ incidents, onIPClick, onIncidentClick, onStatus
   const [visibleCols, setVisibleCols] = useState<string[]>(
     ALL_COLUMNS.map(c => c.key as string)
   );
+
+  // Per-column widths keyed by column key
+  const [colWidths, setColWidths] = useState<Record<string, number>>(() =>
+    Object.fromEntries(ALL_COLUMNS.map(c => [c.key as string, parseInt(c.width)]))
+  );
+
+  const startResize = useCallback((e: React.MouseEvent, colKey: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizeRef.current = { key: colKey, startX: e.clientX, startW: colWidths[colKey] };
+    const onMove = (ev: MouseEvent) => {
+      if (!resizeRef.current) return;
+      const { key, startX, startW } = resizeRef.current;
+      const newW = Math.max(60, startW + ev.clientX - startX);
+      setColWidths(prev => ({ ...prev, [key]: newW }));
+    };
+    const onUp = () => {
+      resizeRef.current = null;
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }, [colWidths]);
 
   // Ordered columns derived from visibleCols
   const tableColumns = useMemo(() =>
@@ -469,13 +494,18 @@ const getLocationSortValue = (inc: Incident) => {
       </div>
 
       <div className="table-wrapper">
-        <table className="incidents-table">
+        <table className="incidents-table" style={{ tableLayout: 'fixed' }}>
+          <colgroup>
+            {tableColumns.map(col => (
+              <col key={col.key as string} style={{ width: colWidths[col.key as string] }} />
+            ))}
+          </colgroup>
           <thead className='table-header'>
             <tr>
               {tableColumns.map(col => (
                 <th
                   key={col.key as string}
-                  style={{ width: col.width }}
+                  style={{ position: 'relative', width: colWidths[col.key as string] }}
                   onClick={() => col.key !== 'location' && handleSort(col.key as keyof Incident)}
                   className={sortField === col.key ? 'sorted' : ''}
                   draggable
@@ -486,6 +516,10 @@ const getLocationSortValue = (inc: Incident) => {
                   {sortField === col.key && (
                     sortDirection === 'asc' ? <ChevronUp size={14} /> : <ChevronDown size={14} />
                   )}
+                  <span
+                    className="col-resize-handle"
+                    onMouseDown={(e) => startResize(e, col.key as string)}
+                  />
                 </th>
               ))}
             </tr>
