@@ -1,7 +1,7 @@
 ﻿import { useState, useRef, useEffect } from 'react';
 import { X, CheckCircle, XCircle, Send, Loader2, MessageSquare, FileText, ChevronDown } from 'lucide-react';
 import type { Incident } from '../services/api';
-import { sendChatMessage, lookupIPFullInfo } from '../services/api';
+import { sendChatMessage } from '../services/api';
 
 const ALL_ANALYSTS = ['Sahil', 'Aabaan', 'Tyler', 'Johnny Silverhand', 'Basma'];
 
@@ -96,12 +96,18 @@ export function IncidentModal({ incident, onClose, onIPClick, onStatusChange, on
 
   const handleStatusChange = (newStatus: string) => {
     setValidationError(null);
-    // Same rules as table: Active requires assignment
+    // Block direct status changes on already-resolved/closed incidents.
+    // The only way to re-open is by unassigning the analyst.
+    if (incident.status === 'resolved' || incident.status === 'closed') {
+      setValidationError('Cannot change status of a resolved incident here. Unassign the analyst to re-open it.');
+      return;
+    }
+    // Active requires an assignee
     if (newStatus === 'active' && !currentAssignee) {
       setValidationError('Assign the incident to an analyst before setting it to Active.');
       return;
     }
-    // Resolved opens the manage sidebar (same as table)
+    // Resolved opens the manage sidebar
     if (newStatus === 'resolved') {
       if (!currentAssignee) {
         setValidationError('Assign the incident to an analyst before resolving.');
@@ -110,45 +116,25 @@ export function IncidentModal({ incident, onClose, onIPClick, onStatusChange, on
       onManageIncident?.(incident, 'resolved');
       return;
     }
-    setCurrentStatus(newStatus as Incident['status']);
+    // Don't optimistically update — let parent update selectedIncident → useEffect will sync
     onStatusChange?.(incidentId, newStatus);
   };
 
   const handleAssigneeChange = (newAssignee: string) => {
     setValidationError(null);
     setCurrentAssignee(newAssignee);
-    // Auto-promote/demote local status display to match what the parent will do
+    // Mirror status logic from DashboardPage so the dropdown is in sync immediately
     if (newAssignee && (currentStatus === 'new' || !currentStatus)) {
       setCurrentStatus('active' as Incident['status']);
-    } else if (!newAssignee && currentStatus === 'active') {
+    } else if (!newAssignee && (currentStatus === 'active' || currentStatus === 'resolved')) {
       setCurrentStatus('new' as Incident['status']);
     }
-    // Only call onAssigneeChange — DashboardPage.handleAssigneeChange already handles status promotion
     onAssigneeChange?.(incidentId, newAssignee);
   };
 
   // Keep local state in sync when incident prop changes
   useEffect(() => { setCurrentStatus(incident.status || 'new'); }, [incident.status]);
   useEffect(() => { setCurrentAssignee(incident.assigned_to || ''); }, [incident.assigned_to]);
-
-  // Unused IP-blocked state — kept for lookup only
-  const [, setIsBlocked] = useState(false);
-
-  // Check real blocked status from backend on mount
-  useEffect(() => {
-    async function checkBlockedStatus() {
-      if (!incident.source_ip) return;
-      try {
-        const info = await lookupIPFullInfo(incident.source_ip);
-        if (info && (info as { status?: string }).status === 'Blocked') {
-          setIsBlocked(true);
-        }
-      } catch {
-        // ignore
-      }
-    }
-    checkBlockedStatus();
-  }, [incident.source_ip]);
 
   // Chat state
   const [chatMessages, setChatMessages] = useState<ChatMsg[]>([
@@ -227,8 +213,6 @@ export function IncidentModal({ incident, onClose, onIPClick, onStatusChange, on
       handleSendChat();
     }
   };
-
-  const handleBlockIP = async () => {}; void handleBlockIP;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -316,6 +300,11 @@ export function IncidentModal({ incident, onClose, onIPClick, onStatusChange, on
                   </div>
                   <div className="detail-item">
                     <label>Assigned To</label>
+                    {(incident.status === 'closed' || incident.assigned_to === 'AI_SIEM_PROXY') ? (
+                      <span className="ai-proxy-badge">
+                        AI_SIEM_PROXY
+                      </span>
+                    ) : (
                     <CustomDropdown
                       value={currentAssignee}
                       onChange={handleAssigneeChange}
@@ -324,6 +313,7 @@ export function IncidentModal({ incident, onClose, onIPClick, onStatusChange, on
                         ...ALL_ANALYSTS.map(a => ({ value: a, label: a }))
                       ]}
                     />
+                    )}
                   </div>
                   <div className="detail-item">
                     <label>Attack Type</label>
@@ -430,11 +420,15 @@ export function IncidentModal({ incident, onClose, onIPClick, onStatusChange, on
                 </div>
               </div>
 
-              {/* Resolution Notes — shown for resolved/closed incidents */}
-              {(incident.status === 'resolved' || incident.status === 'closed') &&
-                (incident.comment || incident.classification || incident.resolution || incident.resolved_by) && (
-                <div className="modal-section resolution-notes-section">
-                  <h3>Resolution Notes</h3>
+              {/* Resolution Notes — shown whenever resolution data exists.
+                  Title is "Resolution Notes" when resolved/closed, otherwise "Old Resolution Notes" */}
+              {(incident.comment || incident.classification || incident.resolution || incident.resolved_by) && (
+                <div className={`modal-section resolution-notes-section${
+                  incident.status !== 'resolved' && incident.status !== 'closed' ? ' resolution-notes-old' : ''
+                }`}>
+                  <h3>{incident.status === 'resolved' || incident.status === 'closed'
+                    ? 'Resolution Notes'
+                    : 'Old Resolution Notes'}</h3>
                   <div className="detail-grid">
                     {incident.incident_name && (
                       <div className="detail-item detail-item-full">

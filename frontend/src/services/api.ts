@@ -2,12 +2,21 @@ import { getAuthHeaders } from './auth';
 
 const SCORING_API = "http://localhost:5000";
 
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('Session expired');
+    this.name = 'SessionExpiredError';
+  }
+}
+
 async function fetchWithAuth(input: RequestInfo, init: RequestInit = {}) {
   const headers = {
     ...getAuthHeaders(),
     ...((init.headers as Record<string, string>) || {}),
   };
-  return fetch(input, { ...init, headers });
+  const res = await fetch(input, { ...init, headers });
+  if (res.status === 401) throw new SessionExpiredError();
+  return res;
 }
 
 export interface ScoredLog {
@@ -113,43 +122,6 @@ export interface Incident {
   dest_ip_country?: string;
   dest_ip_city?: string;
   updated_at?: string;
-}
-
-export async function healthCheck(): Promise<{ status: string; model_loaded: boolean }> {
-  const res = await fetch(`${SCORING_API}/health`, { headers: getAuthHeaders() });
-  return res.json();
-}
-
-export async function scoreLog(log: ScoredLog): Promise<ScoreResult> {
-  const res = await fetchWithAuth(`${SCORING_API}/api/score`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(log),
-  });
-  if (!res.ok) throw new Error("Score request failed");
-  return res.json();
-}
-
-export async function scoreBatch(logs: ScoredLog[]): Promise<{ results: ScoreResult[] }> {
-  const res = await fetchWithAuth(`${SCORING_API}/api/score/batch`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ logs }),
-  });
-  if (!res.ok) throw new Error("Batch score request failed");
-  return res.json();
-}
-
-export async function lookupIP(ip: string): Promise<IPInfo | { error: string } | null> {
-  try {
-    const res = await fetchWithAuth(`${SCORING_API}/api/threat/${encodeURIComponent(ip)}`);
-    if (!res.ok) {
-      return null;
-    }
-    return await res.json();
-  } catch {
-    return null;
-  }
 }
 
 export async function lookupIPFullInfo(ip: string): Promise<IPInfo | null> {

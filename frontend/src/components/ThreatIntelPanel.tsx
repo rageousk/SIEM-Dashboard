@@ -266,7 +266,8 @@ export function ThreatIntelPanel({
         <button className="pagination-btn" onClick={() => setThreatPage(Math.min(threatTotalPages, threatPage + 1))} disabled={threatPage === threatTotalPages}>Next</button>
       </div>
 
-      {drawerIntel && (
+      {/* Drawer rendered via portal so it's never clipped by the nav bar stacking context */}
+      {drawerIntel && createPortal(
         <div className="iid-overlay" onClick={() => setDrawerIntel(null)}>
           <div className="iid-drawer" onClick={e => e.stopPropagation()}>
             <div className="iid-header">
@@ -386,7 +387,7 @@ export function ThreatIntelPanel({
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
 
       {/* Fixed-position card popup rendered via portal — never clipped by grid stacking */}
       {openIP && popupPos && (() => {

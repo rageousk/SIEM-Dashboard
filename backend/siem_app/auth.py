@@ -12,18 +12,20 @@ google = None
 microsoft = None
 
 # =========================================================
-# ONLY ALLOW ROWAN EMAIL DOMAINS
+# ONLY ALLOW THESE SPECIFIC ACCOUNTS
 # =========================================================
 
-ALLOWED_DOMAINS = (
-    "@students.rowan.edu",
-    "@rowan.edu",
-)
+ALLOWED_EMAILS = {
+    "klimcz32@students.rowan.edu",
+    "samada46@rowan.edu",
+    "kamboj32@students.rowan.edu",
+    "chando44@students.rowan.edu",
+    "garlan83@students.rowan.edu",
+}
 
 
 def is_allowed_email(email: str) -> bool:
-    email = (email or "").lower().strip()
-    return any(email.endswith(domain) for domain in ALLOWED_DOMAINS)
+    return (email or "").lower().strip() in ALLOWED_EMAILS
 
 
 # =========================================================
@@ -81,7 +83,8 @@ def google_callback():
     email = (user.get("email") or "").lower().strip()
 
     if not is_allowed_email(email):
-        return jsonify({"error": "Unauthorized email"}), 401
+        frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173")
+        return redirect(f"{frontend_url}/login?error=unauthorized")
 
     jwt_token = create_access_token(
         identity=email,
@@ -115,7 +118,8 @@ def microsoft_callback():
     ).lower().strip()
 
     if not is_allowed_email(email):
-        return jsonify({"error": "Unauthorized email"}), 401
+        frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173")
+        return redirect(f"{frontend_url}/login?error=unauthorized")
 
     jwt_token = create_access_token(
         identity=email,

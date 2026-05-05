@@ -19,7 +19,6 @@ from flask_smorest import Blueprint
 from flask_jwt_extended import jwt_required
 
 from ..db import get_db
-from ..serialize import serialize_mongo_doc
 
 blp = Blueprint("simulate", __name__, url_prefix="/api", description="Incident Simulation APIs")
 
@@ -129,70 +128,6 @@ def _build_incident(row, incident_id: str, now: datetime, idx: int) -> dict:
     }
 
 
-def _build_blocked_ip_incident(blocked_entry: dict, incident_id: str, now: datetime) -> dict:
-    """Closed/informational incident — connection attempt from an analyst-blocked IP."""
-    ts = _live_ts(now)
-    blocked_ip = blocked_entry.get("ip") or str(blocked_entry.get("_id", "0.0.0.0"))
-
-    actors = [
-        {"user": "blakeerik",    "role": "Teller",   "privilege": "Low"},
-        {"user": "clarksherri",  "role": "Analyst",  "privilege": "Medium"},
-        {"user": "ericfarmer",   "role": "Manager",  "privilege": "High"},
-        {"user": "spenceamanda", "role": "IT_Admin", "privilege": "Critical"},
-        {"user": "frazierdanny", "role": "Manager",  "privilege": "High"},
-    ]
-    actor     = random.choice(actors)
-    isp_label = blocked_entry.get("isp", "Unknown ISP")
-    reason    = blocked_entry.get("blocked_reason", "Known malicious IP — blocked by analyst")
-
-    return {
-        "_id":                      f"sim_blk_{incident_id}_{_rand_suffix()}",
-        "incident_id":              incident_id,
-        "incident_name":            f"Blocked IP Connection Attempt — {blocked_ip}",
-        "timestamp":                ts.isoformat() + "Z",
-        "source_ip":                blocked_ip,
-        "dest_ip":                  f"192.168.1.{random.randint(10, 250)}",
-        "user":                     actor["user"],
-        "role":                     actor["role"],
-        "privilege":                actor["privilege"],
-        "failed_login_count_1min":  float(random.randint(1, 8)),
-        "bytes_out_sum_10min":      float(random.randint(2000, 80000)),
-        "connection_count_1min":    float(random.randint(3, 20)),
-        "travel_speed_mph":         0.0,
-        "hour_of_day":              ts.hour,
-        "is_weekend":               ts.weekday() >= 5,
-        "label":                    "Blocked IP Alert",
-        "anomaly_prediction":       -1,
-        "anomaly_score":            88.0,
-        "anomaly_score_raw":        -0.63,
-        "risk_score":               float(blocked_entry.get("risk_score") or 85),
-        "priority_score":           82.0,
-        "severity":                 "informational",
-        "flag_brute_force":         1,
-        "flag_impossible_travel":   0,
-        "flag_data_exfiltration":   0,
-        "flag_port_scan":           1,
-        "flag_after_hours":         0,
-        "threat_flags":             2,
-        "status":                   "closed",
-        "assigned_to":              "SIEM-AutoBlock",
-        "resolution":               "Auto-closed: Connection from blocked IP",
-        "resolution_reason":        "Blocked IP",
-        "classification":           "Informational — auto-closed by SIEM-AutoBlock proxy",
-        "comment": (
-            f"Inbound connection from analyst-blocked IP {blocked_ip} "
-            f"({isp_label}). Automatically intercepted and closed by SIEM-AutoBlock. "
-            f"Block reason: {reason}"
-        ),
-        "resolved_by":              "SIEM-AutoBlock",
-        "resolved_at":              now.isoformat() + "Z",
-        "auto_closed_reason":       reason,
-        "simulated":                True,
-        "created_at":               ts.isoformat() + "Z",
-        "updated_at":               now.isoformat() + "Z",
-    }
-
-
 @blp.route("/simulate-incidents")
 class SimulateIncidentsResource(MethodView):
     @jwt_required()
@@ -232,22 +167,6 @@ class SimulateIncidentsResource(MethodView):
                 try:
                     db["incidents"].insert_one(incident)
                     created.append(inc_id)
-                except Exception:
-                    pass
-
-            blocked_entry = db["threat_intel"].find_one({
-                "status": "Blocked",
-                "blocked_by": {"$exists": True, "$nin": ["SIEM-AutoBlock", None, ""]},
-            })
-            if not blocked_entry:
-                blocked_entry = db["threat_intel"].find_one({"status": "Blocked"})
-
-            if blocked_entry:
-                blk_id       = str(base_id + len(samples)).zfill(5)
-                blk_incident = _build_blocked_ip_incident(blocked_entry, blk_id, now)
-                try:
-                    db["incidents"].insert_one(blk_incident)
-                    created.append(blk_id)
                 except Exception:
                     pass
 

@@ -1,22 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Navigate,
-  useLocation,
-  useNavigate,
-  type Location,
-} from 'react-router-dom';
+import { useEffect, useRef, useCallback } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 
-import {
-  loginUser,
-  isAuthenticated,
-  loginWithEmail,
-} from '../services/auth';
+import { loginUser, isAuthenticated } from '../services/auth';
 
 import './LoginPage.css';
-
-interface LocationState {
-  from?: Location;
-}
 
 /* ---------------- ICONS ---------------- */
 
@@ -44,14 +31,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [email, setEmail] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const from =
-    (location.state as LocationState)?.from?.pathname || '/';
-
-  /* ---------------- GOOGLE TOKEN HANDLER ---------------- */
+  /* ---------------- TOKEN HANDLER (OAuth redirect) ---------------- */
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const token = params.get('token');
@@ -66,26 +46,6 @@ export default function LoginPage() {
   if (isAuthenticated()) {
     return <Navigate to="/" replace />;
   }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    setError('');
-    setLoading(true);
-
-    const result = await loginWithEmail(email);
-
-    if ('error' in result) {
-      setError(result.error);
-      setLoading(false);
-      return;
-    }
-
-    loginUser(result.token);
-    navigate(from, { replace: true });
-
-    setLoading(false);
-  };
 
   const handleGoogleLogin = () => {
     window.location.href = 'http://localhost:5000/auth/google';
@@ -354,76 +314,85 @@ export default function LoginPage() {
     return () => window.removeEventListener('resize', handleResize);
   }, [drawCyberAnimation]);
 
+  const isDenied = new URLSearchParams(location.search).get('error') === 'unauthorized';
+
   return (
     <div className="login-page">
       <canvas ref={canvasRef} className="cyber-canvas" />
-      <div className="login-panel">
+
+      <div className={`login-panel${isDenied ? ' login-panel--denied' : ''}`}>
         <div className="login-brand">
           <span>AI</span>
           <span className="login-brand-accent">·SIEM</span>
         </div>
 
-        <h1 style={{ textAlign: 'center' }}>
-          SIEM Dashboard Login
-        </h1>
+        {isDenied ? (
+          <>
+            <div className="login-shield-icon login-shield-icon--denied">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" strokeWidth="1.5"
+                   strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.25C17.25 22.15 21 17.25 21 12V7L12 2z" />
+                <path d="M15 9l-6 6M9 9l6 6" />
+              </svg>
+            </div>
 
-        <p style={{ textAlign: 'center'}}>
-          Please enter your email address to sign in
-        </p>
+            <h1 className="login-h1--denied">Access Denied</h1>
 
-        {/* EMAIL LOGIN */}
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="email">Email</label>
+            <p className="login-p--denied">
+              That account isn't authorized to use this system.<br />
+              Please try signing in with an approved account.
+            </p>
 
-            <input
-              type="email"
-              id="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={loading}
-              required
-            />
-          </div>
+            <div className="sso-divider">
+              <span>Try a different account</span>
+            </div>
 
-          {error && (
-            <div className="error-message">{error}</div>
-          )}
+            <div className="sso-buttons">
+              <button className="sso-button google" onClick={handleGoogleLogin}>
+                <GoogleIcon />
+                <span>Sign in with Google</span>
+              </button>
+              <button className="sso-button microsoft" onClick={handleMicrosoftLogin}>
+                <MicrosoftIcon />
+                <span>Sign in with Microsoft</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="login-shield-icon">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" strokeWidth="1.5"
+                   strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.25C17.25 22.15 21 17.25 21 12V7L12 2z" />
+                <path d="M9 12l2 2 4-4" />
+              </svg>
+            </div>
 
-          <button
-            type="submit"
-            className="login-submit"
-            disabled={loading}
-          >
-            {loading ? 'Signing in...' : 'Sign In'}
-          </button>
-        </form>
+            <h1>Secure Access</h1>
 
-        {/* OR DIVIDER */}
-        <div className="login-note" style={{ textAlign: 'center' }}>
-          Or continue with
-        </div>
+            <p>
+              Sign in to the AI·SIEM Dashboard. This system is restricted
+              to authorized team members only.
+            </p>
 
-        {/* SOCIAL LOGIN */}
-        <div className="social-buttons">
-          <button
-            className="auth-button google"
-            onClick={handleGoogleLogin}
-            disabled={loading}
-          >
-            <GoogleIcon />
-            Google
-          </button>
+            <div className="sso-divider">
+              <span>Sign in with</span>
+            </div>
 
-          <button
-            className="auth-button microsoft"
-            onClick={handleMicrosoftLogin}
-            disabled={loading}
-          >
-            <MicrosoftIcon />
-            Microsoft
-          </button>
-        </div>
+            <div className="sso-buttons">
+              <button className="sso-button google" onClick={handleGoogleLogin}>
+                <GoogleIcon />
+                <span>Sign in with Google</span>
+              </button>
+              <button className="sso-button microsoft" onClick={handleMicrosoftLogin}>
+                <MicrosoftIcon />
+                <span>Sign in with Microsoft</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

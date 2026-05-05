@@ -1,11 +1,11 @@
 from datetime import datetime, timedelta
-from flask import jsonify, request
+from flask import request
 from flask.views import MethodView
 from flask_smorest import Blueprint
 from flask_jwt_extended import jwt_required
 
 from ..db import get_db
-from ..ai_utils import get_ai_response
+from ..ai_utils import get_ai_response, get_follow_up_suggestions
 from ..schemas import ApiErrorSchema, ChatRequestSchema, ChatResponseSchema
 from ..serialize import serialize_mongo_value
 
@@ -175,6 +175,105 @@ def query_relevant_data(message: str, db):
             "blocked_ips": threat_intel.count_documents({"status": "Blocked"}),
         }
 
+    # ── Always-included live stats (every query gets this) ───────────────
+    cutoff_24h = datetime.utcnow() - timedelta(hours=24)
+    cutoff_1h  = datetime.utcnow() - timedelta(hours=1)
+
+    status_pipeline = list(incidents.aggregate([
+        {"$group": {"_id": "$status", "count": {"$sum": 1}}}
+    ]))
+    severity_pipeline = list(incidents.aggregate([
+        {"$group": {"_id": "$severity", "count": {"$sum": 1}}}
+    ]))
+    attack_pipeline = list(incidents.aggregate([
+        {"$group": {"_id": "$label", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": 10}
+    ]))
+    top_ips_24h = list(incidents.aggregate([
+        {"$match": {"timestamp": {"$gte": cutoff_24h}}},
+        {"$group": {"_id": "$source_ip", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": 5}
+    ]))
+    hourly_24h = list(incidents.aggregate([
+        {"$match": {"timestamp": {"$gte": cutoff_24h}}},
+        {"$group": {"_id": "$hour_of_day", "count": {"$sum": 1}}},
+        {"$sort": {"_id": 1}}
+    ]))
+
+    data["live_stats"] = {
+        "snapshot_time": datetime.utcnow().isoformat() + "Z",
+        "total_incidents": incidents.count_documents({}),
+        "last_24h_incidents": incidents.count_documents({"timestamp": {"$gte": cutoff_24h}}),
+        "last_1h_incidents":  incidents.count_documents({"timestamp": {"$gte": cutoff_1h}}),
+        "resolved_last_24h":  incidents.count_documents({
+            "status": {"$in": ["resolved", "closed"]},
+            "timestamp": {"$gte": cutoff_24h}
+        }),
+        "new_last_24h": incidents.count_documents({
+            "status": "new",
+            "timestamp": {"$gte": cutoff_24h}
+        }),
+        "critical_last_24h": incidents.count_documents({
+            "severity": "critical",
+            "timestamp": {"$gte": cutoff_24h}
+        }),
+        "status_breakdown":   {d["_id"]: d["count"] for d in status_pipeline},
+        "severity_breakdown": {d["_id"]: d["count"] for d in severity_pipeline},
+        "attack_type_breakdown": {d["_id"]: d["count"] for d in attack_pipeline},
+        "blocked_ips_count":  threat_intel.count_documents({"status": "Blocked"}),
+        "top_source_ips_24h": serialize_mongo_value(top_ips_24h),
+        "hourly_distribution_24h": serialize_mongo_value(hourly_24h),
+    }
+
+    # ── Per-analyst workload ──────────────────────────────────────────────
+    analyst_workload = list(incidents.aggregate([
+        {"$match": {"assigned_to": {"$nin": [None, "", "AI_SIEM_PROXY"]},
+                    "status": {"$in": ["new", "active", "resolved"]}}},
+        {"$group": {
+            "_id": "$assigned_to",
+            "total": {"$sum": 1},
+            "active": {"$sum": {"$cond": [{"$eq": ["$status", "active"]}, 1, 0]}},
+            "new":    {"$sum": {"$cond": [{"$eq": ["$status", "new"]},    1, 0]}},
+        }},
+        {"$sort": {"total": -1}}
+    ]))
+    data["live_stats"]["analyst_workload"] = serialize_mongo_value(analyst_workload)
+
+    # ── Recent high-priority open incidents (for incident ID references) ──
+    recent_open = list(incidents.find(
+        {"status": {"$in": ["new", "active"]}},
+        {"incident_id": 1, "label": 1, "severity": 1, "source_ip": 1,
+         "assigned_to": 1, "priority_score": 1, "risk_score": 1, "user": 1}
+    ).sort("priority_score", -1).limit(20))
+    data["live_stats"]["top_open_incidents"] = serialize_mongo_value(recent_open)
+
+    # ── Per-analyst resolved in last 7 days ───────────────────────────────
+    cutoff_7d = datetime.utcnow() - timedelta(days=7)
+    resolved_7d = list(incidents.aggregate([
+        {"$match": {
+            "resolved_by": {"$nin": [None, "", "AI_SIEM_PROXY", "SIEM-AutoBlock"]},
+            "resolved_at": {"$gte": cutoff_7d}
+        }},
+        {"$group": {"_id": "$resolved_by", "resolved_count": {"$sum": 1}}},
+        {"$sort": {"resolved_count": -1}}
+    ]))
+    # Also count by assigned_to where status is resolved/closed and updated in last 7 days
+    resolved_7d_assigned = list(incidents.aggregate([
+        {"$match": {
+            "status": {"$in": ["resolved", "closed"]},
+            "assigned_to": {"$nin": [None, "", "AI_SIEM_PROXY"]},
+            "updated_at": {"$gte": cutoff_7d}
+        }},
+        {"$group": {"_id": "$assigned_to", "resolved_count": {"$sum": 1}}},
+        {"$sort": {"resolved_count": -1}}
+    ]))
+    data["live_stats"]["resolved_by_analyst_7d"] = serialize_mongo_value(
+        resolved_7d if resolved_7d else resolved_7d_assigned
+    )
+    # ─────────────────────────────────────────────────────────────────────
+
     return data
 
 
@@ -198,9 +297,18 @@ class ChatResource(MethodView):
             context_data = query_relevant_data(message, db)
             if incident_context:
                 context_data["incident"] = incident_context
-            ai_response = get_ai_response(message, context_data, client_ip)
+            # Merge frontend live snapshot if provided (supplements DB queries)
+            dashboard_context = body.get("dashboard_context")
+            if dashboard_context:
+                context_data["frontend_snapshot"] = dashboard_context
 
-            return {"success": True, "message": ai_response}
+            conversation_history = body.get("conversation_history") or []
+            ai_response = get_ai_response(message, context_data, client_ip, conversation_history)
+
+            # Generate contextual follow-up suggestions (non-blocking — silently skip on failure)
+            follow_ups = get_follow_up_suggestions(message, ai_response)
+
+            return {"success": True, "message": ai_response, "follow_up_suggestions": follow_ups}
 
         except ValueError as e:
             error_msg = str(e)

@@ -6,7 +6,6 @@ Used by both the main Flask app and scoring utilities.
 import joblib
 import numpy as np
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 

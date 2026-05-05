@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, AlertTriangle, RefreshCw, Loader2, MessageSquare, Sun, Moon, ChevronDown, Calendar, User, LogOut } from 'lucide-react';
-import { fetchIncidents, fetchIncidentsCount, fetchThreatIntel, fetchBlockedIPs, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee, manageIncident, simulateIncidents } from '../services/api';
+import { fetchIncidents, fetchThreatIntel, fetchBlockedIPs, lookupIPFullInfo, updateIncidentStatus, updateIncidentAssignee, manageIncident, simulateIncidents, SessionExpiredError } from '../services/api';
 import { logoutUser, getCurrentUser } from '../services/auth';
 import type { Incident, IPInfo, ManageIncidentPayload, BlockedIPEntry } from '../services/api';
 import { StatsCharts } from '../components/StatsCharts';
@@ -35,6 +35,7 @@ export default function DashboardPage() {
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [threatPage, setThreatPage] = useState(1);
   const [timeFilter, setTimeFilter] = useState('all');
   const [showTimeDropdown, setShowTimeDropdown] = useState(false);
@@ -97,18 +98,20 @@ export default function DashboardPage() {
       setIsLoading(true);
       setError(null);
       try {
-        const [incidentsData, threatData, countData] = await Promise.all([
+        const [incidentsData, threatData] = await Promise.all([
           fetchIncidents(100000),
           fetchThreatIntel(),
-          fetchIncidentsCount(),
         ]);
         setIncidents(incidentsData);
         setThreatIntel(threatData);
-        setTotalCount(countData.count);
         fetchBlockedIPs().then(setBlockedIPs).catch(() => {});
       } catch (err) {
         console.error('Failed to load data:', err);
-        setError('Failed to connect to backend. Make sure the scoring service is running on port 5000.');
+        if (err instanceof SessionExpiredError) {
+          setSessionExpired(true);
+        } else {
+          setError('Failed to connect to backend. Make sure the scoring service is running on port 5000.');
+        }
       } finally {
         setIsLoading(false);
       }
@@ -134,17 +137,18 @@ export default function DashboardPage() {
     }
     setRefreshLabel('loading');
     try {
-      const [incidentsData, threatData, countData] = await Promise.all([
+      const [incidentsData, threatData] = await Promise.all([
         fetchIncidents(100000),
         fetchThreatIntel(),
-        fetchIncidentsCount(),
       ]);
       setIncidents(incidentsData);
       setThreatIntel(threatData);
-      setTotalCount(countData.count);
       fetchBlockedIPs().then(setBlockedIPs).catch(() => {});
     } catch (err) {
       console.error('Failed to refresh data:', err);
+      if (err instanceof SessionExpiredError) {
+        setSessionExpired(true);
+      }
     } finally {
       setIsRefreshing(false);
       setRefreshLabel('refresh');
@@ -234,10 +238,6 @@ export default function DashboardPage() {
     const critUnresolved = filteredIncidents.filter(i =>
       i.severity === 'critical' && (!i.status || i.status === 'new' || i.status === 'active')
     ).length;
-    const attackCounts: Record<string, number> = {};
-    filteredIncidents.forEach(i => { if (i.label && i.label !== 'Normal') attackCounts[i.label] = (attackCounts[i.label] || 0) + 1; });
-    const ipCounts: Record<string, number> = {};
-    filteredIncidents.forEach(i => { if (i.source_ip) ipCounts[i.source_ip] = (ipCounts[i.source_ip] || 0) + 1; });
     return { total, critical, avgRisk, mttrDisplay, mttrGood, unresolved, newBacklog, activeCount, closedCount, critHighUnresolved, critUnresolved };
   }, [filteredIncidents]);
 
@@ -300,16 +300,6 @@ export default function DashboardPage() {
       .slice(0, 10);
   }, [filteredIncidents]);
 
-  const hourlyData = useMemo(() => {
-    const hours = Array.from({ length: 24 }, (_, i) => ({ hour: i, count: 0 }));
-    filteredIncidents.forEach(i => {
-      if (i.hour_of_day >= 0 && i.hour_of_day < 24) {
-        hours[i.hour_of_day].count++;
-      }
-    });
-    return hours;
-  }, [filteredIncidents]);
-
   const handleIPClick = useCallback(async (ip: string, _incident: Incident) => {
     if (!ip) return;
     setSelectedIPDetail({ ip, info: null, loading: true });
@@ -336,15 +326,12 @@ export default function DashboardPage() {
   }, [navigate]);
 
   const handleStatusChange = useCallback(async (incidentId: string, status: string) => {
-    console.log('Updating status:', incidentId, status);
     try {
       const updated = await updateIncidentStatus(incidentId, status);
-      setIncidents(prev => prev.map(inc => {
-        if (String(inc._id) !== incidentId) return inc;
-        return updated
-          ? { ...inc, ...updated }
-          : { ...inc, status: status as Incident['status'], updated_at: new Date().toISOString() };
-      }));
+      const applyUpdate = (inc: Incident): Incident =>
+        updated ? { ...inc, ...updated } : { ...inc, status: status as Incident['status'], updated_at: new Date().toISOString() };
+      setIncidents(prev => prev.map(inc => String(inc._id) !== incidentId ? inc : applyUpdate(inc)));
+      setSelectedIncident(prev => prev && String(prev._id) === incidentId ? applyUpdate(prev) : prev);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update status';
       alert(msg);
@@ -363,13 +350,20 @@ export default function DashboardPage() {
         setIncidents(prev => prev.map(inc =>
           String(inc._id) === incidentId ? { ...inc, ...result.data } : inc
         ));
+        setSelectedIncident(prev =>
+          prev && String(prev._id) === incidentId ? { ...prev, ...result.data } : prev
+        );
       } else {
         // Optimistic fallback
+        const updatedFields = { status: payload.status as Incident['status'], updated_at: new Date().toISOString(), ...payload };
         setIncidents(prev => prev.map(inc =>
           String(inc._id) === incidentId
-            ? { ...inc, status: payload.status as Incident['status'], updated_at: new Date().toISOString(), ...payload }
+            ? { ...inc, ...updatedFields }
             : inc
         ));
+        setSelectedIncident(prev =>
+          prev && String(prev._id) === incidentId ? { ...prev, ...updatedFields } : prev
+        );
       }
       setManageSidebarIncident(null);
     } catch (err) {
@@ -378,42 +372,38 @@ export default function DashboardPage() {
   }, []);
 
   const handleAssigneeChange = useCallback(async (incidentId: string, assignedTo: string) => {
-    // Optimistic update immediately — treat null/undefined status as 'new'
+    const computeNewStatus = (currentStatus: string): Incident['status'] =>
+      (assignedTo && currentStatus === 'new' ? 'active' :
+       !assignedTo && (currentStatus === 'active' || currentStatus === 'resolved') ? 'new' :
+       currentStatus) as Incident['status'];
+
+    // Optimistic update — incidents list
     setIncidents(prev => prev.map(inc => {
       if (String(inc._id) !== incidentId) return inc;
-      const currentStatus = inc.status || 'new';
-      const newStatus =
-        assignedTo && currentStatus === 'new' ? 'active' :
-        !assignedTo && currentStatus === 'active' ? 'new' :
-        currentStatus;
-      return { ...inc, assigned_to: assignedTo, status: newStatus as Incident['status'], updated_at: new Date().toISOString() };
+      const newStatus = computeNewStatus(inc.status || 'new');
+      return { ...inc, assigned_to: assignedTo, status: newStatus, updated_at: new Date().toISOString() };
     }));
+    // Optimistic update — open incident modal
+    setSelectedIncident(prev => {
+      if (!prev || String(prev._id) !== incidentId) return prev;
+      const newStatus = computeNewStatus(prev.status || 'new');
+      return { ...prev, assigned_to: assignedTo, status: newStatus, updated_at: new Date().toISOString() };
+    });
     try {
       const updated = await updateIncidentAssignee(incidentId, assignedTo);
-      // Reconcile with server — preserve promoted status if backend returns null status
       if (updated) {
-        setIncidents(prev => prev.map(inc => {
-          if (String(inc._id) !== incidentId) return inc;
+        const reconcile = (inc: Incident): Incident => {
           const merged = { ...inc, ...updated };
-          // If backend returned null/undefined status, keep our computed status
-          if (!merged.status) {
-            const currentStatus = inc.status || 'new';
-            merged.status = (assignedTo && currentStatus === 'new' ? 'active' :
-              !assignedTo && currentStatus === 'active' ? 'new' :
-              currentStatus) as Incident['status'];
-          }
+          if (!merged.status) merged.status = computeNewStatus(inc.status || 'new');
           return merged;
-        }));
+        };
+        setIncidents(prev => prev.map(inc => String(inc._id) !== incidentId ? inc : reconcile(inc)));
+        setSelectedIncident(prev => prev && String(prev._id) === incidentId ? reconcile(prev) : prev);
       }
     } catch (err) {
       console.error('Failed to update assignee:', err);
     }
   }, []);
-
-  const closeModal = useCallback(() => {
-    setSelectedIncident(null);
-    setSelectedIPDetail(null);
-  }, []); void closeModal;
 
   return (
     <div className="siem-dashboard">
@@ -524,9 +514,9 @@ export default function DashboardPage() {
             )}
           </div>
 
-          <div className={`info-pill ${error ? 'info-pill-offline' : ''}`}>
-            <span className={`pill-dot ${error ? 'pill-dot-offline' : ''}`} />
-            {error ? 'OFFLINE' : 'LIVE'}
+          <div className={`info-pill ${sessionExpired ? 'info-pill-inactive' : error ? 'info-pill-offline' : ''}`}>
+            <span className={`pill-dot ${sessionExpired ? 'pill-dot-inactive' : error ? 'pill-dot-offline' : ''}`} />
+            {sessionExpired ? 'INACTIVE' : error ? 'OFFLINE' : 'LIVE'}
           </div>
           <div className="info-pill info-pill-dim">
             <Clock size={12} />
@@ -577,8 +567,11 @@ export default function DashboardPage() {
       <main className="dashboard-main">
         {isLoading && (
           <div className="loading-state">
-            <Loader2 className="loading-spinner" size={48} />
-            <p>Connecting to MongoDB Atlas...</p>
+            <Loader2 className="loading-spinner" size={40} />
+            <div className="loading-state-text">
+              <span className="loading-state-title">Loading Dashboard</span>
+              <span className="loading-state-sub">Fetching incidents and threat intelligence…</span>
+            </div>
           </div>
         )}
 
@@ -741,6 +734,24 @@ export default function DashboardPage() {
               <button className="signout-dialog-cancel" onClick={() => setShowSignOutConfirm(false)}>Cancel</button>
               <button className="signout-dialog-confirm" onClick={confirmSignOut}>Sign Out</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {sessionExpired && (
+        <div className="session-expired-overlay">
+          <div className="session-expired-dialog">
+            <div className="session-expired-icon">
+              <Lock size={28} />
+            </div>
+            <h3>Session Expired</h3>
+            <p>Your session has timed out. Please sign in again to continue.</p>
+            <button
+              className="session-expired-btn"
+              onClick={() => { logoutUser(); navigate('/login'); }}
+            >
+              Sign In Again
+            </button>
           </div>
         </div>
       )}

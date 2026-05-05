@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sun, Moon } from 'lucide-react';
+import { Sun, Moon, ShieldAlert, Activity, AlertTriangle, Globe, Users, Clock, BarChart2, Lock, LogOut } from 'lucide-react';
 import { useChat } from '../hooks/useChat';
 import { ArrowLeft } from 'lucide-react';
 import { logoutUser } from '../services/auth';
@@ -9,23 +9,33 @@ import ChatInput from '../components/ChatInput';
 import './AIChatPage.css';
 
 interface Suggestion {
-  icon: string;
+  icon: React.ReactNode;
   label: string;
   prompt: string;
 }
 
 const SUGGESTIONS: Suggestion[] = [
-  { icon: '⚠', label: 'Analyze anomalies', prompt: 'Analyze recent network anomalies and summarize any suspicious patterns.' },
-  { icon: '◷', label: 'Last 24h threats', prompt: 'Summarize all threat events from the last 24 hours by severity.' },
-  { icon: '◈', label: 'Critical alerts', prompt: 'List all critical severity alerts currently active in the system.' },
-  { icon: '⊞', label: 'Top source IPs', prompt: 'What are the top 10 source IP addresses generating the most events today?' },
-  { icon: '≡', label: 'Failed logins', prompt: 'Show me accounts with the most failed login attempts in the past week.' },
-  { icon: '🌏︎', label: 'Geographic reports', prompt: 'Give me a summary of login locations from the past week.' },
+  { icon: <ShieldAlert size={15} />, label: 'Active threats', prompt: 'What are the active and new incidents right now? Summarize by severity and attack type.' },
+  { icon: <Activity size={15} />, label: 'Last 24h summary', prompt: 'Give me a full summary of all security events from the last 24 hours including severity breakdown and top attack types.' },
+  { icon: <AlertTriangle size={15} />, label: 'Critical incidents', prompt: 'List all critical severity incidents. Include the incident ID, attack type, source IP, and assigned analyst.' },
+  { icon: <Users size={15} />, label: 'Analyst workload', prompt: 'Which analysts currently have the most active incidents assigned? Break down by analyst name.' },
+  { icon: <Globe size={15} />, label: 'Top attacking IPs', prompt: 'What are the top source IP addresses generating incidents in the last 24 hours? Include their incident count and attack type.' },
+  { icon: <BarChart2 size={15} />, label: 'Attack breakdown', prompt: 'Show me the breakdown of attack types detected across all incidents. Which is most common?' },
+  { icon: <Clock size={15} />, label: 'Unresolved backlog', prompt: 'How many incidents are currently unresolved (status new or active)? Which are highest priority?' },
+  { icon: <Lock size={15} />, label: 'Blocked IPs', prompt: 'How many IPs are currently blocked? Summarize the threat types and risk scores of the blocked IPs.' },
 ];
 
 const AIChatPage: React.FC = () => {
   const navigate = useNavigate();
   const { messages, isLoading, sendMessage, clearMessages } = useChat();
+
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+
+  // Follow-up chips come directly from the last assistant message (set by the backend)
+  const lastMsg = messages[messages.length - 1];
+  const followUpChips = (!isLoading && lastMsg?.role === 'assistant' && !lastMsg.isStreaming && !lastMsg.isError)
+    ? (lastMsg.followUps ?? [])
+    : [];
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'dark';
@@ -37,9 +47,12 @@ const AIChatPage: React.FC = () => {
   const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const mainRef = useRef<HTMLElement>(null);
 
   const handleLogout = useCallback(() => {
+    setShowSignOutConfirm(true);
+  }, []);
+
+  const confirmSignOut = useCallback(() => {
     logoutUser();
     navigate('/login');
   }, [navigate]);
@@ -76,21 +89,20 @@ const AIChatPage: React.FC = () => {
             </button>
           )}
 
-          <button className="theme-toggle-btn" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
-
           <button className="chat-nav-btn" onClick={handleLogout}>
             Sign Out
           </button>
         </div>
       </header>
 
-      <main className="chat-main" ref={mainRef}>
+      <main className="chat-main">
         {messages.length === 0 ? (
           <div className="empty-state">
-            <h2>AI Assistant</h2>
+            <div className="empty-glyph">
+              <ShieldAlert size={48} strokeWidth={1.25} color="var(--accent)" />
+            </div>
+            <h2 className="empty-title">AI Security Assistant</h2>
+            <p className="empty-desc">Ask anything about your live incident data, threat intelligence, analyst workload, or attack patterns. All answers are grounded in your real dashboard data.</p>
 
             <div className="suggestions-grid">
               {SUGGESTIONS.map((s, i) => (
@@ -99,8 +111,8 @@ const AIChatPage: React.FC = () => {
                   className="suggestion-card"
                   onClick={() => sendMessage(s.prompt, [])}
                 >
-                  <span>{s.icon}</span>
-                  <span>{s.label}</span>
+                  <span className="suggestion-icon">{s.icon}</span>
+                  <span className="suggestion-label">{s.label}</span>
                 </button>
               ))}
             </div>
@@ -111,7 +123,34 @@ const AIChatPage: React.FC = () => {
               <ChatMessage key={msg.id} message={msg} />
             ))}
 
-            {isLoading && <div>Thinking...</div>}
+            {/* Follow-up suggestion chips after the last AI response */}
+            {!isLoading && followUpChips.length > 0 && (
+              <div className="followup-chips">
+                {followUpChips.map((chip, i) => (
+                  <button
+                    key={i}
+                    className="followup-chip"
+                    onClick={() => sendMessage(chip, [])}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {isLoading && (
+              <div className="thinking-row">
+                <div className="thinking-avatar">
+                  <ShieldAlert size={15} />
+                </div>
+                <div className="thinking-bubble">
+                  <span className="thinking-label">Analyzing data</span>
+                  <div className="typing-dots">
+                    <span /><span /><span />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div ref={messagesEndRef} />
           </div>
@@ -121,6 +160,32 @@ const AIChatPage: React.FC = () => {
       <footer className="chat-footer">
         <ChatInput onSend={sendMessage} isLoading={isLoading} />
       </footer>
+
+      {/* Sign-out confirm dialog */}
+      {showSignOutConfirm && (
+        <div className="signout-overlay" onClick={() => setShowSignOutConfirm(false)}>
+          <div className="signout-dialog" onClick={e => e.stopPropagation()}>
+            <div className="signout-dialog-icon">
+              <LogOut size={26} />
+            </div>
+            <h3>Sign Out?</h3>
+            <p>Are you sure you want to sign out of <strong>AI·SIEM</strong>?</p>
+            <div className="signout-dialog-actions">
+              <button className="signout-dialog-cancel" onClick={() => setShowSignOutConfirm(false)}>Cancel</button>
+              <button className="signout-dialog-confirm" onClick={confirmSignOut}>Sign Out</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating theme toggle — bottom right */}
+      <button
+        className="chat-theme-fab"
+        onClick={toggleTheme}
+        title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+      >
+        {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+      </button>
     </div>
   );
 };

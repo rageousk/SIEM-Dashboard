@@ -164,13 +164,13 @@ export function ManageIncidentSidebar({
             )}
           </div>
 
-          {/* Assign to */}
+          {/* Assign to — locked to the analyst who was assigned when resolution was triggered */}
           <div className="manage-field">
-            <label>Assign to</label>
+            <label>Assign to <span className="manage-field-locked-badge">locked</span></label>
             <select
-              className="manage-select"
+              className="manage-select manage-select-locked"
               value={assignedTo}
-              onChange={e => setAssignedTo(e.target.value)}
+              disabled
             >
               <option value="">Unassigned</option>
               {ASSIGNEE_OPTIONS.map(a => (

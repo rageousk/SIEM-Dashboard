@@ -37,7 +37,12 @@ def _auto_close_normal_incidents(app):
                     }
                 },
             )
-            # 2. Reset any non-Normal unassigned incidents that are incorrectly 'active' back to 'new'
+            # 2. Normalize legacy "SIEM-Proxy" assigned_to → "AI_SIEM_PROXY"
+            db["incidents"].update_many(
+                {"assigned_to": "SIEM-Proxy"},
+                {"$set": {"assigned_to": "AI_SIEM_PROXY", "updated_at": datetime.utcnow()}}
+            )
+            # 3. Reset any non-Normal unassigned incidents that are incorrectly 'active' back to 'new'
             db["incidents"].update_many(
                 {
                     "label": {"$ne": "Normal"},
@@ -61,11 +66,6 @@ def _auto_close_normal_incidents(app):
 
 def create_app():
     app = Flask(__name__)
-
-    # -------------------------
-    # SECURITY / CONFIG
-    # -------------------------
-    app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "dev-secret-change-me")
 
     # -------------------------
     # CORS (frontend access)

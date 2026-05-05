@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Message } from '../hooks/useChat';
 
@@ -29,6 +29,14 @@ const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
     hour12: true,
   });
 
+  // Blinking cursor state — only active while streaming
+  const [cursorVisible, setCursorVisible] = useState(true);
+  useEffect(() => {
+    if (!message.isStreaming) return;
+    const t = setInterval(() => setCursorVisible(v => !v), 500);
+    return () => clearInterval(t);
+  }, [message.isStreaming]);
+
   return (
     <div className={`msg-wrapper ${isUser ? 'msg-user' : 'msg-assistant'}`}>
       <div className="msg-avatar" aria-hidden="true">
@@ -53,12 +61,20 @@ const ChatMessage: React.FC<ChatMessageProps> = ({ message }) => {
         </div>
 
         <div className={`msg-bubble ${message.isError ? 'msg-bubble-error' : ''}`}>
-          {message.content && (
+          {(message.content || message.isStreaming) && (
             <div className="msg-text markdown-body">
               {isUser ? (
                 message.content
               ) : (
-                <ReactMarkdown>{message.content}</ReactMarkdown>
+                <>
+                  <ReactMarkdown>{message.content}</ReactMarkdown>
+                  {message.isStreaming && (
+                    <span
+                      className="typing-cursor"
+                      style={{ opacity: cursorVisible ? 1 : 0, transition: 'opacity 0.1s' }}
+                    >▋</span>
+                  )}
+                </>
               )}
             </div>
           )}

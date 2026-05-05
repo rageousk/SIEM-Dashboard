@@ -13,7 +13,6 @@ from ..schemas import (
     IncidentCloseResponseSchema,
     IncidentDocResponseSchema,
     IncidentStatusUpdateResponseSchema,
-    IncidentsListResponseSchema,
     IncidentsCountSchema,
     ListIncidentsQuerySchema,
     UpdateIncidentStatusSchema,
@@ -31,7 +30,7 @@ try:
 except:
     ip_reputation_db = {}
 
-def enrich_incident_with_ip_data(incident, index_offset=0):
+def enrich_incident_with_ip_data(incident):
     """Add IP location data to an incident."""
     src_ip = incident.get('source_ip')
     if src_ip and src_ip in ip_reputation_db:
@@ -47,9 +46,20 @@ def enrich_incident_with_ip_data(incident, index_offset=0):
         incident['dest_ip_country'] = ip_data.get('country')
         incident['dest_ip_city'] = ip_data.get('city')
     
-    # Generate 5-digit sequential incident_id based on database offset
+    # Generate 5-digit sequential incident_id if missing, then persist it to MongoDB
     if not incident.get('incident_id'):
-        incident['incident_id'] = str(index_offset + 1).zfill(5)
+        db = get_db()
+        total = db['incidents'].count_documents({})
+        new_id = str(total + 1).zfill(5)
+        incident['incident_id'] = new_id
+        if incident.get('_id'):
+            try:
+                db['incidents'].update_one(
+                    {'_id': incident['_id']},
+                    {'$set': {'incident_id': new_id}},
+                )
+            except Exception:
+                pass  # non-critical — display still works
     
     return incident
 
@@ -83,8 +93,7 @@ class IncidentsListResource(MethodView):
                 collection.find(q).skip((page_i - 1) * limit_i).limit(limit_i)
             )
             # Enrich with IP location data and sequential IDs
-            start_offset = (page_i - 1) * limit_i
-            incidents = [enrich_incident_with_ip_data(inc, start_offset + idx) for idx, inc in enumerate(incidents)]
+            incidents = [enrich_incident_with_ip_data(inc) for inc in incidents]
             total = collection.count_documents(q)
 
             return {
@@ -118,13 +127,6 @@ class IncidentsCountResource(MethodView):
             return {"count": count}
         except Exception as e:
             return {"success": False, "error": str(e)}, 500
-
-
-@blp.route("/test-count")
-class TestCountResource(MethodView):
-    def get(self):
-        """Simple test endpoint that doesn't use MongoDB."""
-        return {"test": "ok", "value": 123}
 
 
 @blp.route("/incidents/<string:incident_id>")
@@ -207,8 +209,8 @@ class IncidentStatusResource(MethodView):
                 # Auto-promote: assigning someone to a 'new' (or unset) incident → set active
                 if assigned_to and not status and current_status == "new":
                     update["status"] = "active"
-                # Auto-demote: removing assignee from an 'active' incident → reset to new
-                if not assigned_to and not status and current_status == "active":
+                # Auto-demote: removing assignee from an 'active' or 'resolved' incident → reset to new
+                if not assigned_to and not status and current_status in ("active", "resolved"):
                     update["status"] = "new"
 
             result = db["incidents"].find_one_and_update(

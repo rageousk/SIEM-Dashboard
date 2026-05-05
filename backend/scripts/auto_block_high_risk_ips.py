@@ -151,7 +151,11 @@ def run(min_risk: int = 75, dry_run: bool = False):
                     "$set": {
                         "severity": "informational",
                         "status": "closed",
-                        "assigned_to": "SIEM-Proxy",
+                        "assigned_to": "AI_SIEM_PROXY",
+                        "resolved_by": "AI_SIEM_PROXY",
+                        "resolution": f"Auto-closed: {reason}",
+                        "comment": f"Automatically closed by AI_SIEM_PROXY. Blocked IP detected. {reason}",
+                        "classification": "Informational, expected activity - Confirmed activity",
                         "updated_at": now,
                         "auto_closed_reason": reason,
                     }
