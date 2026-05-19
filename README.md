@@ -1,78 +1,172 @@
 # SIEM Dashboard - Cyberpunks
 
-A Security Information and Event Management (SIEM) dashboard that displays security incidents with real-time threat intelligence, powered by a Flask backend and React frontend.
+A full-stack Security Information and Event Management (SIEM) dashboard built for Rowan University's CS senior project. It ingests security incidents from MongoDB Atlas, scores them with a trained ML model, surfaces an AI-powered analyst chat, and provides live incident simulation.
+
+**Team:** Sahil · Aabaan · Tyler · Kamboj · Basma
 
 ---
 
-**Documentation generated with:** OpenCode (AI coding assistant powered by big-pickle model)
-
-## What It Does
-
-Displays security incidents from a MongoDB Atlas database with ML-powered anomaly detection and integrated threat intelligence.
-
 ## Features
 
-### Dashboard & Visualization
-- **Stats Cards** - Total incidents, critical alerts, average risk score, brute force counts, average priority score
-- **Severity Distribution** - Pie chart showing critical/high/medium/low breakdown with percentages
-- **Attack Types** - Bar chart displaying Brute Force, Impossible Travel, Data Exfiltration, Port Scan, After Hours, Beaconing
-- **Risk Score Distribution** - Histogram of risk scores across incidents
-- **Hourly Activity** - Line chart showing incident frequency by hour
+### Authentication
+- OAuth login via **Google** and **Microsoft** (Authlib)
+- JWT session tokens with 8-hour expiry
+- Allowlist restricted to team Rowan University email accounts
+- Auto-redirect to login on session expiry
 
-### Threat Intelligence Panel
-- Displays malicious IPs from `ip_reputation_db.json`
-- Shows location (city, country), ISP, risk score, threat types
-- Detects TOR nodes, VPNs, proxies, datacenters
-- Pagination with 7 IPs per page
+### Dashboard & Visualizations
+- **Stats cards** — total incidents, counts by severity, blocked IPs, incidents in last 24 hours
+- **Severity distribution** — pie chart (critical / high / medium / low / informational)
+- **Attack types** — bar chart (Brute Force, Impossible Travel, Data Exfiltration, Port Scan, After Hours, Beaconing)
+- **Risk score histogram** — distribution across all incidents
+- **Hourly activity** — line chart of incident frequency by hour
+- **Resolved-by-analyst chart** — who resolved what
+- **Top 10 source IPs** chart
+- Real-time clock (1-second updates)
+- **Dark / Light theme toggle** (persisted in localStorage)
 
 ### Incidents Table
-- **Sortable** - Click column headers to sort
-- **Filterable** - Filter by severity, attack type, privilege level
-- **Searchable** - Full-text search across all fields
-- **Paginated** - 5/10/25/50/100 rows per page
+- **Sortable** columns (priority, risk, timestamp, severity, …)
+- **Time-range filter** — presets: 30m, 1h, 4h, 12h, 24h, 48h, 3d, 7d, All Time, Custom date picker
+- **Filterable** by severity, attack type, privilege level
+- **Full-text search** across all fields
+- **Paginated** — 5 / 10 / 25 / 50 / 100 rows per page
+- Columns include: Severity, Priority, Risk Score, Attack Type, Source IP + Location, Role, User, Privilege, Failed Logins, Bytes Out, Connections, Threat Flags
 
-### Columns
-- Severity, Priority, Risk Score, Attack Type
-- Source IP (clickable) with Location (city, country)
-- Role, User, Privilege
-- Failed Logins (1min), Bytes Out (10min), Connections (1min)
-- Hour of Day, Threat Flags
+### Incident Management
+- **Incident Detail Modal** — full incident data + IP threat intel lookup + Block IP action
+- **IP Detail Modal** — dedicated view for a source IP with reputation data
+- **Manage Incident Sidebar** — resolve incidents with:
+  - Incident name, severity, tags, assignee
+  - Classification (True positive, Informational, False positive with sub-categories)
+  - Free-text comment
 
-### Incident Details Modal
-- Click any source IP to view full incident details
-- Shows complete incident data with IP threat intel lookup
-- Block IP action available
+### Threat Intelligence Panel
+- Pulls from MongoDB `threat_intel` collection (with `ip_reputation_db.json` fallback)
+- Displays: city, country, ISP, risk score, threat types, TOR/VPN/proxy/datacenter flags
+- Block / Unblock IPs directly from the panel
+- Blocked IPs list modal
+- Pagination (7 IPs per page)
+
+### AI Chat (AI_SIEM_PROXY)
+- Dedicated **AI Chat page** powered by the [Groq](https://groq.com) API
+- Context-aware: backend queries MongoDB for relevant data before calling the LLM
+- **Follow-up chip suggestions** generated after each assistant response
+- **Quick-prompt suggestions**: Active threats, Last 24h summary, Critical incidents, Analyst workload, Top attacking IPs, Attack breakdown, Unresolved backlog, Blocked IPs
+- Rate-limited to prevent abuse
+
+### Live Incident Simulator
+- Triggered by the **Refresh** button on the dashboard
+- Randomly generates **0, 2, 3, or 4** new incidents per click (weighted 20 / 35 / 30 / 15 %)
+- When 2+ incidents are generated, **one is always a blocked-IP connection attempt** auto-closed by `AI_SIEM_PROXY`
+- Timestamps set 1–5 minutes before current time for a live feel
+- Draws from `anomaly_scores.csv` (priority pool = attack + medium+ rows; normal pool = Normal + low rows)
+
+### ML Scoring Engine
+- **Isolation Forest** model trained on security log features
+- Risk score = inverted anomaly score (0–100)
+- Priority score = weighted formula: Risk (40%) + Privilege (25%) + IP Reputation (20%) + Attack Type (15%)
+- Severity thresholds: critical ≥ 75 · high ≥ 50 · medium ≥ 30 · low < 30
+
+### AI_SIEM_PROXY Auto-Close
+- On backend startup: auto-closes all `Normal`-label incidents and assigns them to `AI_SIEM_PROXY`
+- Normalises legacy `SIEM-Proxy` assignments to `AI_SIEM_PROXY`
+- Simulated blocked-IP incidents are created pre-closed with a full resolution trail
+
+---
 
 ## Tech Stack
 
-- **Frontend**: React + Vite + TypeScript + Recharts
-- **Backend**: Flask (Python) + MongoDB Atlas
-- **ML**: Isolation Forest anomaly detection model
+| Layer | Technology |
+|-------|-----------|
+| Frontend | React 18 + Vite + TypeScript |
+| UI / Charts | Recharts, Lucide React, custom CSS |
+| Backend | Flask 3 + flask-smorest (OpenAPI) |
+| Auth | Authlib (Google & Microsoft OAuth) + Flask-JWT-Extended |
+| Database | MongoDB Atlas |
+| AI Chat | Groq API |
+| ML | scikit-learn (Isolation Forest), joblib, NumPy |
+| Rate Limiting | Flask-Limiter |
+
+---
+
+## Project Structure
+
+```
+SIEM-Main/
+├── frontend/                     # React + Vite + TypeScript
+│   └── src/
+│       ├── components/           # StatsCharts, IncidentsTable, ThreatIntelPanel,
+│       │                         #   IncidentModal, IPDetailModal, ManageIncidentSidebar,
+│       │                         #   ChatMessage, ChatInput
+│       ├── pages/                # DashboardPage, AIChatPage, LoginPage
+│       ├── hooks/                # useAuth, useChat
+│       └── services/             # api.ts, auth.ts
+└── backend/
+    ├── app.py                    # Entry point (app factory)
+    ├── requirements.txt
+    ├── siem_app/                 # Flask application package
+    │   ├── app_factory.py        # App factory + startup hooks
+    │   ├── auth.py               # OAuth + JWT
+    │   ├── config.py             # App config + OpenAPI settings
+    │   ├── db.py                 # MongoDB connection helper
+    │   ├── scorer.py             # ML scoring logic
+    │   ├── ai_utils.py           # Groq AI chat utilities
+    │   ├── schemas.py            # Marshmallow schemas
+    │   ├── serialize.py          # BSON → JSON helpers
+    │   └── routes/
+    │       ├── incidents.py      # CRUD + close + auto-close
+    │       ├── stats.py          # Dashboard aggregations
+    │       ├── threat.py         # Threat intel + block/unblock
+    │       ├── scoring.py        # ML score endpoints
+    │       ├── simulate.py       # Live incident simulator
+    │       ├── chat.py           # AI chat endpoint
+    │       └── logs.py           # Health check + file logs
+    └── ai-model/
+        ├── data/
+        │   ├── anomaly_scores.csv
+        │   └── ip_reputation_db.json
+        └── model/                # Trained Isolation Forest + scaler
+```
+
+---
 
 ## Getting Started
 
 ### Prerequisites
 - Node.js 18+
-- Python 3.8+
-- MongoDB Atlas account
+- Python 3.11+
+- MongoDB Atlas cluster
 
 ### Backend Setup
 
 ```bash
-cd backend/ai-model
-pip install flask flask-cors pymongo python-dotenv joblib numpy
+cd backend
+pip install -r requirements.txt
 ```
 
-Create `.env` file:
-```
-MONGODB_URI=mongodb+srv://...
+Create `backend/.env`:
+```env
+MONGODB_URI=mongodb+srv://<user>:<pass>@<cluster>.mongodb.net/
+DB_NAME=siem_db
+JWT_SECRET_KEY=change-this-secret
+FLASK_SECRET_KEY=change-this-secret
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+MICROSOFT_CLIENT_ID=...
+MICROSOFT_CLIENT_SECRET=...
+GROQ_API_KEY=...
+FRONTEND_URL=http://localhost:5173
 ```
 
-Start backend:
+Start the backend:
 ```bash
-python scoring_service.py
+python app.py
 ```
-Runs on `http://localhost:5001`
+
+- API: `http://localhost:5000`
+- Swagger UI: `http://localhost:5000/docs`
+- OpenAPI spec: `http://localhost:5000/openapi.json`
 
 ### Frontend Setup
 
@@ -81,71 +175,43 @@ cd frontend
 npm install
 npm run dev
 ```
+
 Runs on `http://localhost:5173`
+
+---
 
 ## API Endpoints
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/health` | GET | Health check |
-| `/score` | POST | Score single log |
-| `/score/batch` | POST | Score multiple logs |
-| `/incidents` | GET | Get incidents (paginated) |
-| `/incidents/count` | GET | Total incidents count |
-| `/threat-intel` | GET | All threat intel IPs |
-| `/threat-intel/<ip>` | GET | Threat intel for specific IP |
-| `/ip-info/<ip>` | GET | Full IP info (DB + JSON) |
-| `/ip/<ip>` | GET | IP lookup in threat intel |
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| GET | `/health` | — | Liveness check |
+| GET | `/api/logs` | — | File-based log lines |
+| POST | `/api/score` | — | Score a single log entry |
+| POST | `/api/score/batch` | — | Batch score log entries |
+| GET | `/api/incidents` | JWT | List incidents (paginated, filtered) |
+| GET | `/api/incidents/count` | JWT | Total incident count |
+| PATCH | `/api/incidents/<id>/status` | JWT | Update incident status |
+| POST | `/api/incidents/close` | JWT | Close / resolve incident |
+| POST | `/api/incidents/auto-close-normal` | JWT | Auto-close all Normal incidents |
+| GET | `/api/stats/dashboard` | JWT | Aggregated dashboard stats |
+| GET | `/api/threat-intel` | JWT | All threat intel entries |
+| GET | `/api/ip-info/<ip>` | — | IP info (DB + JSON fallback) |
+| POST | `/api/threat-intel/block` | JWT | Block an IP |
+| POST | `/api/threat-intel/unblock/<ip>` | JWT | Unblock an IP |
+| POST | `/api/chat` | JWT | AI analyst chat |
+| POST | `/api/simulate/incidents` | JWT | Generate simulated incidents |
+| GET | `/auth/google` | — | Google OAuth login |
+| GET | `/auth/google/callback` | — | Google OAuth callback |
+| GET | `/auth/microsoft` | — | Microsoft OAuth login |
+| GET | `/auth/microsoft/callback` | — | Microsoft OAuth callback |
 
-## Project Structure
+---
 
-```
-Cyberpunks/
-├── frontend/
-│   ├── src/
-│   │   ├── components/   # StatsCharts, IncidentsTable, ThreatIntelPanel, IncidentModal
-│   │   ├── pages/         # DashboardPage
-│   │   └── services/      # API functions
-│   └── package.json
-├── backend/
-│   └── ai-model/
-│       ├── scoring_service.py   # Flask API
-│       ├── model/               # ML model & scaler
-│       ├── data/                # IP reputation database
-│       └── .env                 # Environment variables
-└── README.md
-```
+## How the ML Pipeline Works
 
-## How It Was Accomplished
+1. Raw log features (failed logins, bytes out, connections, travel speed, hour of day, privilege level) are fed into a trained **Isolation Forest** model.
+2. The model outputs a raw anomaly score which is inverted and normalised to a **risk score (0–100)**.
+3. A **priority score** is calculated: `risk×0.4 + privilege×0.25 + ip_reputation×0.2 + attack_type×0.15`.
+4. **Severity** is derived from risk score thresholds (critical ≥ 75, high ≥ 50, medium ≥ 30, low < 30).
+5. Incident records are enriched with city/country/ISP data from `ip_reputation_db.json` before being served to the frontend.
 
-### Data Pipeline
-- Connected React frontend to MongoDB Atlas via Flask REST API
-- Backend enriches incident data by cross-referencing `ip_reputation_db.json` for each source/destination IP
-- Location data (city, country) appended to incidents before sending to frontend
-
-### Anomaly Detection
-- Trained Isolation Forest model on security log features (failed logins, bytes out, connections, travel speed, hour of day)
-- Model outputs anomaly scores (0-100) inverted to calculate risk scores
-- Priority scores calculated using weighted formula: risk (40%) + privilege (25%) + IP reputation (20%) + attack type (15%)
-- Severity derived from risk score thresholds (critical ≥75, high ≥50, medium ≥30, low <30)
-
-### Frontend Architecture
-- React with TypeScript for type-safe component development
-- Recharts for interactive visualizations (pie, bar, line charts)
-- Lucide React for iconography
-- CSS custom properties for consistent theming with dark cyber-security aesthetic
-
-### User Experience
-- Source IPs made clickable to open incident detail modals
-- Implemented full-text search across all incident fields
-- Multi-column sorting (priority, risk, timestamp, etc.)
-- Pagination with configurable page sizes (5/10/25/50/100)
-- Real-time clock display with 1-second updates
-- Loading states and error handling for API failures
-
-### Visual Design
-- Dark theme with cyan accent colors matching security operations aesthetic
-- Responsive layout with full screen width utilization
-- Gradient background orbs for visual depth
-- Color-coded severity (critical=red, high=orange, medium=yellow, low=green)
-- Tooltips on charts showing detailed values on hover
