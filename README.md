@@ -1,8 +1,8 @@
 # SIEM Dashboard - Cyberpunks
 
-A full-stack Security Information and Event Management (SIEM) dashboard built for Rowan University's CS senior project. It ingests security incidents from MongoDB Atlas, scores them with a trained ML model, surfaces an AI-powered analyst chat, and provides live incident simulation.
+A full-stack Security Information and Event Management (SIEM) dashboard built as a Rowan University CS senior project. It pulls security incidents from MongoDB Atlas, scores them with a trained ML model, includes an AI analyst chat assistant, and supports live incident simulation.
 
-**Team:** Sahil · Aabaan · Tyler · Kamboj · Basma
+**Team:** Sahil Kamboj · Aabaan · Johnathan  · Basma · Tyler
 
 ---
 
